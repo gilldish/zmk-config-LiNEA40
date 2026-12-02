@@ -23,6 +23,7 @@ LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 
 struct scroll_accel_config {
     uint8_t type;
+    bool rate_mode;
     uint16_t low_gain_x100;
     uint16_t max_gain_x100;
     uint16_t center_x100;
@@ -60,8 +61,24 @@ static int scroll_accel_handle_event(const struct device *dev, struct input_even
     int64_t dt = (data->last_time == 0) ? 0 : now - data->last_time;
     data->last_time = now;
 
+    if (cfg->rate_mode && dt > 100) {
+        /* Long pause between detents: the spin has clearly stopped,
+         * so forget the previous speed estimate. */
+        data->speed_x100 = 0;
+    }
+
     if (dt > 0 && dt <= 100) {
-        int32_t sample = (int32_t)(abs(event->value) * 100 / dt);
+        int32_t sample;
+        if (cfg->rate_mode) {
+            /* Wheel events from a detented encoder: one event per detent,
+             * so the speed signal is the event rate (events/sec, x100).
+             * Clamp dt so multi-tick bursts from a single detent do not
+             * read as an impossibly fast spin. */
+            int64_t dtc = (dt < 15) ? 15 : dt;
+            sample = (int32_t)(100000 / dtc);
+        } else {
+            sample = (int32_t)(abs(event->value) * 100 / dt);
+        }
         data->speed_x100 = (data->speed_x100 == 0) ? sample : (data->speed_x100 + sample) / 2;
     }
 
@@ -91,6 +108,7 @@ static struct zmk_input_processor_driver_api scroll_accel_driver_api = {
     static struct scroll_accel_data scroll_accel_data_##n = {};                                    \
     static const struct scroll_accel_config scroll_accel_config_##n = {                            \
         .type = DT_INST_PROP(n, type),                                                             \
+        .rate_mode = DT_INST_PROP_OR(n, rate_mode, false),                                          \
         .low_gain_x100 = DT_INST_PROP(n, low_gain_x100),                                           \
         .max_gain_x100 = DT_INST_PROP(n, max_gain_x100),                                           \
         .center_x100 = DT_INST_PROP(n, center_x100),                                               \
