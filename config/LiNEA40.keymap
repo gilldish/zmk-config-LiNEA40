@@ -49,6 +49,17 @@
             codes = <INPUT_REL_WHEEL>;
             track-remainders;
         };
+
+        zip_scroll_accel: zip_scroll_accel {
+            compatible = "zmk,input-processor-scroll-accel";
+            #input-processor-cells = <0>;
+            type = <INPUT_EV_REL>;
+            codes = <INPUT_REL_X INPUT_REL_Y>;
+            track-remainders;
+            low-gain-x100 = <65>;
+            max-gain-x100 = <125>;
+            center-x100 = <125>;
+        };
     };
 };
 
@@ -75,6 +86,7 @@
             // Disable horizontal scrolling; remove this scaler to restore it.,,
             <&zip_x_scaler 0 1>,
             <&zip_xy_transform INPUT_TRANSFORM_Y_INVERT>,
+            <&zip_scroll_accel>,
             <&zip_xy_to_scroll_mapper>,
             <&zip_wheel_scaler 12 20>;
     };
