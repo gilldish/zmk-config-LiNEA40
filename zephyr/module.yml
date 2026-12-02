@@ -1,3 +1,5 @@
 name: linea40-layer-probe
 build:
   cmake: layer-probe
+  settings:
+    dts_root: .
