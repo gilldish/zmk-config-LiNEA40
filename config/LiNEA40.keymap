@@ -76,10 +76,10 @@
 };
 
 &msc_input_listener {
-    input-processors = <&zip_wheel_scaler 8 1>, <&zip_wheel_accel>; //高解像度化で1/16になった分を補正+回転加速
+    input-processors = <&zip_wheel_scaler 10 1>, <&zip_wheel_accel>; //高解像度化で1/16になった分を補正+回転加速
     speed_up {
         layers = <4 20>;
-        input-processors = <&zip_wheel_scaler 24 1>, <&zip_wheel_accel>; //スクロールを3倍速にする(16x3)
+        input-processors = <&zip_wheel_scaler 30 1>, <&zip_wheel_accel>; //スクロールを3倍速にする(16x3)
     };
 };
 
