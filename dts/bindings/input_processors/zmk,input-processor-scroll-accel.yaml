@@ -1,0 +1,25 @@
+# Copyright (c) 2026
+# SPDX-License-Identifier: MIT
+
+description: Input Processor for speed-based scroll acceleration
+
+compatible: "zmk,input-processor-scroll-accel"
+
+include: ip_zero_param.yaml
+
+properties:
+  type:
+    type: int
+    required: true
+  codes:
+    type: array
+    required: true
+  low-gain-x100:
+    type: int
+    required: true
+  max-gain-x100:
+    type: int
+    required: true
+  center-x100:
+    type: int
+    required: true
