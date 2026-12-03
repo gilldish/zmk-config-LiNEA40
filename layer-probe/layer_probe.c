@@ -27,10 +27,20 @@
  *                    the hold-tap decides between its tap and hold actions.
  *                    (Ordinary keys are visible to the host as regular HID
  *                    input and need no extra signal.)
+ *
+ * When the keyboard is used over USB, the same information is sent on a
+ * second, vendor-defined HID interface (device HID_1, usage page 0xFF60,
+ * usage 0x61, 32-byte input reports, requires
+ * CONFIG_USB_HID_DEVICE_COUNT=2) as typed messages:
+ *   [0x01, layer]
+ *   [0x02, battery_central, battery_peripheral]
+ *   [0x03, position, state]   (same format as the BLE key event above)
+ * The messages are zero-padded to the full 32-byte report size.
  */
 
 #include <string.h>
 
+#include <zephyr/device.h>
 #include <zephyr/bluetooth/conn.h>
 #include <zephyr/bluetooth/gatt.h>
 #include <zephyr/kernel.h>
@@ -58,9 +68,125 @@ LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 #define STATE_UUID   BT_UUID_128_ENCODE(0x48cde4f3, 0xf365, 0x4d41, 0x9c39, 0x75699c509e5c)
 #define EVENT_UUID   BT_UUID_128_ENCODE(0x48cde4f4, 0xf365, 0x4d41, 0x9c39, 0x75699c509e5c)
 
+#define PROBE_MSG_LAYER     0x01
+#define PROBE_MSG_BATTERY   0x02
 #define PROBE_MSG_KEY_EVENT 0x03
 
 #define BATTERY_UNKNOWN 0xFF
+
+/* ------------------------------------------------------------------ */
+/* USB raw HID output                                                 */
+/* ------------------------------------------------------------------ */
+
+#if IS_ENABLED(CONFIG_ZMK_USB)
+
+#include <zephyr/usb/class/hid.h>
+#include <zephyr/usb/class/usb_hid.h>
+
+#include <zmk/hid.h>
+#include <zmk/usb.h>
+
+#define PROBE_HID_DEVICE_NAME "HID_1"
+#define PROBE_HID_REPORT_SIZE 32
+#define PROBE_HID_USAGE       0x61
+
+/* HID_USAGE_PAGE with a two-byte value (the stock HID_USAGE_PAGE macro
+ * only emits one data byte, which cannot express vendor page 0xFF60).
+ * Same approach as the zmk-raw-hid module. */
+#define HID_USAGE_PAGE16(page_lo, page_hi)                                                         \
+    HID_ITEM(HID_ITEM_TAG_USAGE_PAGE, HID_ITEM_TYPE_GLOBAL, 2), page_lo, page_hi
+
+static const uint8_t probe_hid_report_desc[] = {
+    HID_USAGE_PAGE16(0x60, 0xFF), /* Usage page 0xFF60 (vendor defined) */
+    HID_USAGE(PROBE_HID_USAGE),   /* Usage 0x61 */
+    HID_COLLECTION(0x01),         /* Application */
+    HID_LOGICAL_MIN8(0x00),
+    HID_LOGICAL_MAX16(0xFF, 0x00),
+    HID_REPORT_SIZE(0x08),
+    HID_REPORT_COUNT(PROBE_HID_REPORT_SIZE),
+    HID_USAGE(0x01),
+    HID_INPUT(ZMK_HID_MAIN_VAL_DATA | ZMK_HID_MAIN_VAL_VAR | ZMK_HID_MAIN_VAL_ABS),
+    HID_USAGE(0x02),
+    HID_OUTPUT(ZMK_HID_MAIN_VAL_DATA | ZMK_HID_MAIN_VAL_VAR | ZMK_HID_MAIN_VAL_ABS |
+               ZMK_HID_MAIN_VAL_NON_VOL),
+    HID_END_COLLECTION,
+};
+
+static const struct device *probe_hid_dev;
+
+static K_SEM_DEFINE(probe_hid_sem, 1, 1);
+
+static void probe_hid_in_ready_cb(const struct device *dev) {
+    ARG_UNUSED(dev);
+    k_sem_give(&probe_hid_sem);
+}
+
+static const struct hid_ops probe_hid_ops = {
+    .int_in_ready = probe_hid_in_ready_cb,
+};
+
+static void probe_usb_send(const uint8_t *data, size_t len) {
+    if (probe_hid_dev == NULL || !zmk_usb_is_hid_ready()) {
+        return;
+    }
+    if (len > PROBE_HID_REPORT_SIZE) {
+        len = PROBE_HID_REPORT_SIZE;
+    }
+    if (k_sem_take(&probe_hid_sem, K_MSEC(10)) != 0) {
+        return; /* Previous transfer still in flight; probe data is best-effort. */
+    }
+
+    /* Static, not on the stack: the nRF USB controller DMAs straight out of
+     * this buffer and the transfer outlives the call. probe_hid_sem is held
+     * until the transfer completes, so only one transfer reads it at once. */
+    static uint8_t report[PROBE_HID_REPORT_SIZE];
+    memset(report, 0, sizeof(report));
+    memcpy(report, data, len);
+
+    int err = hid_int_ep_write(probe_hid_dev, report, sizeof(report), NULL);
+    if (err) {
+        LOG_DBG("layer probe: raw HID write failed (%d)", err);
+        k_sem_give(&probe_hid_sem);
+    }
+}
+
+static void probe_usb_send_state(const uint8_t state[3]) {
+    const uint8_t layer_msg[2] = {PROBE_MSG_LAYER, state[0]};
+    const uint8_t battery_msg[3] = {PROBE_MSG_BATTERY, state[1], state[2]};
+    probe_usb_send(layer_msg, sizeof(layer_msg));
+    probe_usb_send(battery_msg, sizeof(battery_msg));
+}
+
+static int probe_usb_hid_init(void) {
+    probe_hid_dev = device_get_binding(PROBE_HID_DEVICE_NAME);
+    if (probe_hid_dev == NULL) {
+        LOG_WRN("layer probe: %s not found (CONFIG_USB_HID_DEVICE_COUNT < 2?), "
+                "USB raw HID output disabled",
+                PROBE_HID_DEVICE_NAME);
+        return 0;
+    }
+
+    usb_hid_register_device(probe_hid_dev, probe_hid_report_desc, sizeof(probe_hid_report_desc),
+                            &probe_hid_ops);
+    usb_hid_init(probe_hid_dev);
+
+    return 0;
+}
+
+/* Run just after ZMK's own USB HID init (CONFIG_ZMK_USB_HID_INIT_PRIORITY,
+ * default 95). */
+SYS_INIT(probe_usb_hid_init, APPLICATION, 96);
+
+#else /* !CONFIG_ZMK_USB */
+
+static inline void probe_usb_send(const uint8_t *data, size_t len) {
+    ARG_UNUSED(data);
+    ARG_UNUSED(len);
+}
+
+static inline void probe_usb_send_state(const uint8_t state[3]) { ARG_UNUSED(state); }
+
+#endif /* CONFIG_ZMK_USB */
 
 /* ------------------------------------------------------------------ */
 /* State (layer + batteries)                                          */
@@ -136,6 +262,8 @@ static void send_state(struct k_work *work) {
 
     uint8_t state[3];
     probe_build_state(state);
+
+    probe_usb_send_state(state);
 
     struct bt_conn *conn = zmk_ble_active_profile_conn();
     if (!conn) {
@@ -252,6 +380,8 @@ static void send_key_events(struct k_work *work) {
     struct probe_key_event item;
     while (k_msgq_get(&probe_key_event_msgq, &item, K_NO_WAIT) == 0) {
         const uint8_t msg[3] = {PROBE_MSG_KEY_EVENT, item.position, item.pressed};
+
+        probe_usb_send(msg, sizeof(msg));
 
         struct bt_conn *conn = zmk_ble_active_profile_conn();
         if (conn) {
