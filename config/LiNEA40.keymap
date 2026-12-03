@@ -49,13 +49,37 @@
             codes = <INPUT_REL_WHEEL>;
             track-remainders;
         };
+
+        zip_scroll_accel: zip_scroll_accel {
+            compatible = "zmk,input-processor-scroll-accel";
+            #input-processor-cells = <0>;
+            type = <INPUT_EV_REL>;
+            codes = <INPUT_REL_X INPUT_REL_Y>;
+            track-remainders;
+            low-gain-x100 = <65>;
+            max-gain-x100 = <125>;
+            center-x100 = <125>;
+        };
+
+        zip_wheel_accel: zip_wheel_accel {
+            compatible = "zmk,input-processor-scroll-accel";
+            #input-processor-cells = <0>;
+            type = <INPUT_EV_REL>;
+            codes = <INPUT_REL_WHEEL>;
+            track-remainders;
+            rate-mode;
+            low-gain-x100 = <100>;
+            max-gain-x100 = <200>;
+            center-x100 = <1500>;
+        };
     };
 };
 
 &msc_input_listener {
+    input-processors = <&zip_wheel_scaler 10 1>, <&zip_wheel_accel>; //高解像度化で1/16になった分を補正+回転加速
     speed_up {
         layers = <4 20>;
-        input-processors = <&zip_wheel_scaler 3 1>; //スクロールを3倍速にする
+        input-processors = <&zip_wheel_scaler 30 1>, <&zip_wheel_accel>; //スクロールを3倍速にする(16x3)
     };
 };
 
@@ -74,8 +98,9 @@
             // Disable horizontal scrolling; remove this scaler to restore it.,,
             <&zip_x_scaler 0 1>,
             <&zip_xy_transform INPUT_TRANSFORM_Y_INVERT>,
+            <&zip_scroll_accel>,
             <&zip_xy_to_scroll_mapper>,
-            <&zip_wheel_scaler 1 20>;
+            <&zip_wheel_scaler 12 20>;
     };
 };
 
