@@ -653,9 +653,9 @@
         sleep: sleep {
             compatible = "zmk,behavior-macro";
             #binding-cells = <0>;
-            bindings = <&kp LG(X) &kp U &kp S>;
+            bindings = <&kp LG(X)>, <&macro_wait_time 600>, <&kp U>, <&kp S>;
             label = "SLEEP";
-            wait-ms = <200>;
+            wait-ms = <400>;
             tap-ms = <40>;
         };
 
@@ -1042,7 +1042,7 @@
             display-name = "WIRELESS";
             bindings = <
 &select_profile 0 0    &select_profile 1 1  &select_profile 2 0  &select_profile 3 0  &select_profile 4 2                              &select_profile 0 0    &select_profile 1 1  &select_profile 2 0  &select_profile 3 0   &select_profile 4 2
-&trans          &trans        &trans        &out OUT_BLE  &out OUT_USB                              &trans          &trans        &trans        &bt BT_DISC 4  &kp C_SLEEP
+&trans          &trans        &trans        &out OUT_BLE  &out OUT_USB                              &trans          &trans        &trans        &bt BT_DISC 4  &sleep
 &bt BT_CLR      &trans        &trans        &trans        &trans                                    &trans          &trans        &trans        &trans         &go_action_layer 12
 &bt BT_CLR_ALL  &trans        &trans        &trans        &trans        &bootloader    &bootloader  &studio_unlock                &trans        &trans         &trans
             >;
