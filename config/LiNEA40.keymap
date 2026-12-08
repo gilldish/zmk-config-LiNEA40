@@ -653,9 +653,9 @@
         sleep: sleep {
             compatible = "zmk,behavior-macro";
             #binding-cells = <0>;
-            bindings = <&kp LG(X)>, <&macro_wait_time 600>, <&kp U>, <&kp S>;
+            bindings = <&kp LG(X)>, <&macro_wait_time 300>, <&kp U>, <&kp S>;
             label = "SLEEP";
-            wait-ms = <400>;
+            wait-ms = <200>;
             tap-ms = <40>;
         };
 
