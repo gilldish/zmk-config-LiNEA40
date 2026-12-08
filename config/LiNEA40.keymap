@@ -218,7 +218,7 @@
         };
 
         to_browsing2 {
-            bindings = <&none>;
+            bindings = <&kp F19>;
             key-positions = <38 39 40>;
             layers = <6 7>;
         };
@@ -913,9 +913,9 @@
         youtube {
             display-name = "youtube";
             bindings = <
-&trans  &trans  &trans  &trans  &trans                       &trans              &trans  &trans          &trans          &go_action_layer 0
+&trans  &trans  &trans  &trans  &trans                       &mkp MB4              &trans  &trans          &trans          &go_action_layer 0
 &trans  &trans  &trans  &trans  &trans                       &kp LC(W)           &trans  &kp F           &kp T           &kp ESCAPE
-&trans  &trans  &trans  &trans  &trans                       &kp SPACE           &trans  &mkp MB4        &kp UP_ARROW    &kp F19
+&trans  &trans  &trans  &trans  &trans                       &kp SPACE           &trans  &kp F19         &kp UP_ARROW    &trans 
 &trans  &trans  &trans  &trans  &trans  &trans    &kp SPACE  &lt 4 C_PLAY_PAUSE          &kp LEFT_ARROW  &kp DOWN_ARROW  &kp RIGHT_ARROW
             >;
 
@@ -978,8 +978,8 @@
         number_scroll {
             display-name = "NUMBER_SCROLL";
             bindings = <
-&trans    &kp LC(LG(LEFT_ARROW))  &win_arrow_up    &kp LC(LG(RIGHT_ARROW))  &trans                    &kp KP_SLASH     &kp NUMBER_7  &kp NUMBER_8  &kp NUMBER_9  &kp KP_MINUS
-&trans    &win_arrow_left         &win_arrow_down  &win_arrow_right         &trans                    &kp KP_MULTIPLY  &kp NUMBER_4  &kp NUMBER_5  &kp NUMBER_6  &kp KP_PLUS
+&trans    &kp LC(LG(LEFT_ARROW))  &win_arrow_up    &kp LC(LG(RIGHT_ARROW))  &trans                    &kp KP_MINUS     &kp NUMBER_7  &kp NUMBER_8  &kp NUMBER_9  &kp KP_SLASH
+&trans    &win_arrow_left         &win_arrow_down  &win_arrow_right         &trans                    &kp KP_PLUS      &kp NUMBER_4  &kp NUMBER_5  &kp NUMBER_6  &kp KP_MULTIPLY
 &kp HOME  &kp PAGE_DOWN           &kp END          &kp PAGE_UP              &trans                    &kp UNDER        &kp NUMBER_1  &kp NUMBER_2  &kp NUMBER_3  &kp ENTER
 &trans    &trans                  &trans           &trans                   &trans  &trans    &trans  &lt 20 NUMBER_0                &kp NUMBER_0  &kp DOT       &kp EQUAL
             >;
@@ -1042,7 +1042,7 @@
             display-name = "WIRELESS";
             bindings = <
 &select_profile 0 0    &select_profile 1 1  &select_profile 2 0  &select_profile 3 0  &select_profile 4 2                              &select_profile 0 0    &select_profile 1 1  &select_profile 2 0  &select_profile 3 0   &select_profile 4 2
-&trans          &trans        &trans        &out OUT_BLE  &out OUT_USB                              &trans          &trans        &trans        &bt BT_DISC 4  &sleep
+&trans          &trans        &trans        &out OUT_BLE  &out OUT_USB                              &trans          &trans        &trans        &bt BT_DISC 4  &kp C_SLEEP
 &bt BT_CLR      &trans        &trans        &trans        &trans                                    &trans          &trans        &trans        &trans         &go_action_layer 12
 &bt BT_CLR_ALL  &trans        &trans        &trans        &trans        &bootloader    &bootloader  &studio_unlock                &trans        &trans         &trans
             >;
