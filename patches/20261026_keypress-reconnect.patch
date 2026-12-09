@@ -1,5 +1,5 @@
 diff --git a/app/src/ble.c b/app/src/ble.c
-index 7176bd0..fb36e90 100644
+index 7176bd0..60e0377 100644
 --- a/app/src/ble.c
 +++ b/app/src/ble.c
 @@ -14,6 +14,7 @@
@@ -18,7 +18,7 @@ index 7176bd0..fb36e90 100644
  
  #if IS_ENABLED(CONFIG_ZMK_BLE_PASSKEY_ENTRY)
  #include <zmk/events/keycode_state_changed.h>
-@@ -60,9 +62,25 @@ enum advertising_type {
+@@ -60,9 +62,108 @@ enum advertising_type {
                          BT_LE_ADV_OPT_FORCE_NAME_IN_AD,                                            \
                      BT_GAP_ADV_FAST_INT_MIN_2, BT_GAP_ADV_FAST_INT_MAX_2, NULL)
  
@@ -41,10 +41,93 @@ index 7176bd0..fb36e90 100644
 +static atomic_t keypress_reconnect_burst;
 +static int64_t keypress_reconnect_since;
 +
++/* Reconnect debug recording (diagnostic): keep the last position events in
++ * a ring buffer and snapshot them whenever a burst starts, so the event
++ * that triggered the burst can be identified afterwards. The snapshot is
++ * exposed as text through zmk_ble_reconnect_debug_format(), read by the
++ * layer-probe GATT service. Markers: position 0xFFFFFFFF with source 0xFE
++ * is a host disconnect, source 0xFD is a host connect. Source 255 is a
++ * local (central) key, other values are split peripheral indices. */
++#define RECONNECT_DEBUG_EVENTS 24
++
++struct reconnect_debug_event {
++    int64_t timestamp;
++    uint32_t position;
++    uint8_t source;
++    bool state;
++};
++
++static struct reconnect_debug_event reconnect_debug_ring[RECONNECT_DEBUG_EVENTS];
++static uint8_t reconnect_debug_ring_next;
++static struct reconnect_debug_event reconnect_debug_snapshot[RECONNECT_DEBUG_EVENTS];
++static uint8_t reconnect_debug_snapshot_count;
++static int64_t reconnect_debug_snapshot_disconnect;
++static uint32_t reconnect_debug_burst_count;
++static uint32_t reconnect_debug_trigger_position;
++static uint8_t reconnect_debug_trigger_source;
++static int64_t reconnect_debug_trigger_delta;
++
++static void reconnect_debug_record(int64_t timestamp, uint32_t position, uint8_t source,
++                                   bool state) {
++    reconnect_debug_ring[reconnect_debug_ring_next] = (struct reconnect_debug_event){
++        .timestamp = timestamp,
++        .position = position,
++        .source = source,
++        .state = state,
++    };
++    reconnect_debug_ring_next = (reconnect_debug_ring_next + 1) % RECONNECT_DEBUG_EVENTS;
++}
++
++static void reconnect_debug_snapshot_burst(const struct zmk_position_state_changed *ev) {
++    reconnect_debug_burst_count++;
++    reconnect_debug_trigger_position = ev->position;
++    reconnect_debug_trigger_source = ev->source;
++    reconnect_debug_trigger_delta = ev->timestamp - keypress_reconnect_since;
++    reconnect_debug_snapshot_disconnect = keypress_reconnect_since;
++    reconnect_debug_snapshot_count = 0;
++    for (int i = 0; i < RECONNECT_DEBUG_EVENTS; i++) {
++        const struct reconnect_debug_event *event =
++            &reconnect_debug_ring[(reconnect_debug_ring_next + i) % RECONNECT_DEBUG_EVENTS];
++        if (event->timestamp == 0) {
++            continue;
++        }
++        reconnect_debug_snapshot[reconnect_debug_snapshot_count++] = *event;
++    }
++}
++
++int zmk_ble_reconnect_debug_format(char *buf, size_t len) {
++    if (len == 0) {
++        return 0;
++    }
++    if (reconnect_debug_burst_count == 0) {
++        return snprintf(buf, len, "no burst recorded");
++    }
++
++    int used = snprintf(buf, len, "burst#%u trig pos=%u src=%u dt=%lldms ev:",
++                        reconnect_debug_burst_count, reconnect_debug_trigger_position,
++                        reconnect_debug_trigger_source,
++                        (long long)reconnect_debug_trigger_delta);
++    for (int i = 0; i < reconnect_debug_snapshot_count && used >= 0 && (size_t)used < len; i++) {
++        const struct reconnect_debug_event *event = &reconnect_debug_snapshot[i];
++        const long long dt = (long long)(event->timestamp - reconnect_debug_snapshot_disconnect);
++        if (event->position == 0xFFFFFFFF) {
++            used += snprintf(buf + used, len - used, " %lld:%s;", dt,
++                             event->source == 0xFE ? "DISC" : "CONN");
++        } else {
++            used += snprintf(buf + used, len - used, " %lld:p%u/s%u/%c;", dt, event->position,
++                             event->source, event->state ? 'D' : 'U');
++        }
++    }
++    if (used < 0) {
++        return 0;
++    }
++    return used < (int)len ? used : (int)len - 1;
++}
++
  #define DEVICE_NAME CONFIG_BT_DEVICE_NAME
  #define DEVICE_NAME_LEN (sizeof(DEVICE_NAME) - 1)
  
-@@ -105,6 +123,9 @@ void set_profile_address(uint8_t index, const bt_addr_le_t *addr) {
+@@ -105,6 +206,9 @@ void set_profile_address(uint8_t index, const bt_addr_le_t *addr) {
  
      bt_addr_le_to_str(addr, addr_str, sizeof(addr_str));
  
@@ -54,7 +137,7 @@ index 7176bd0..fb36e90 100644
      memcpy(&profiles[index].peer, addr, sizeof(bt_addr_le_t));
      sprintf(setting_name, "ble/profiles/%d", index);
      LOG_DBG("Setting profile addr for %s to %s", setting_name, addr_str);
-@@ -156,7 +177,9 @@ bool zmk_ble_active_profile_is_connected(void) {
+@@ -156,7 +260,9 @@ bool zmk_ble_active_profile_is_connected(void) {
      advertising_status = ZMK_ADV_DIR;
  
  #define CHECKED_OPEN_ADV()                                                                         \
@@ -65,7 +148,7 @@ index 7176bd0..fb36e90 100644
      if (err) {                                                                                     \
          LOG_ERR("Advertising failed to start (err %d)", err);                                      \
          return err;                                                                                \
-@@ -181,6 +204,9 @@ int update_advertising(void) {
+@@ -181,6 +287,9 @@ int update_advertising(void) {
          // LOG_DBG("Directed advertising to %s", addr_str);
          // desired_adv = ZMK_ADV_DIR;
      }
@@ -75,7 +158,7 @@ index 7176bd0..fb36e90 100644
      LOG_DBG("advertising from %d to %d", advertising_status, desired_adv);
  
      switch (desired_adv + CURR_ADV(advertising_status)) {
-@@ -212,6 +238,46 @@ static void update_advertising_callback(struct k_work *work) { update_advertisin
+@@ -212,6 +321,51 @@ static void update_advertising_callback(struct k_work *work) { update_advertisin
  
  K_WORK_DEFINE(update_advertising_work, update_advertising_callback);
  
@@ -102,10 +185,15 @@ index 7176bd0..fb36e90 100644
 +static int keypress_reconnect_listener(const zmk_event_t *eh) {
 +    const struct zmk_position_state_changed *ev = as_zmk_position_state_changed(eh);
 +
++    if (ev != NULL) {
++        reconnect_debug_record(ev->timestamp, ev->position, ev->source, ev->state);
++    }
++
 +    /* Ignore releases and key events queued before the host disconnected. */
 +    if (ev != NULL && ev->state && atomic_get(&keypress_reconnect_waiting) &&
 +        ev->timestamp >= keypress_reconnect_since &&
 +        atomic_cas(&keypress_reconnect_waiting, 1, 0)) {
++        reconnect_debug_snapshot_burst(ev);
 +        LOG_INF("Keypress reconnect: restarting host advertising (fast burst)");
 +        atomic_set(&keypress_reconnect_burst, 1);
 +        k_work_reschedule(&keypress_reconnect_burst_timeout_work, K_SECONDS(30));
@@ -122,7 +210,7 @@ index 7176bd0..fb36e90 100644
  static void clear_profile_bond(uint8_t profile) {
      if (bt_addr_le_cmp(&profiles[profile].peer, BT_ADDR_LE_ANY)) {
          bt_unpair(BT_ID_DEFAULT, &profiles[profile].peer);
-@@ -272,7 +338,12 @@ int zmk_ble_prof_select(uint8_t index) {
+@@ -272,7 +426,12 @@ int zmk_ble_prof_select(uint8_t index) {
      }
  
      LOG_DBG("profile %d", index);
@@ -135,21 +223,23 @@ index 7176bd0..fb36e90 100644
          return 0;
      }
  
-@@ -505,6 +576,9 @@ static void connected(struct bt_conn *conn, uint8_t err) {
+@@ -505,6 +664,10 @@ static void connected(struct bt_conn *conn, uint8_t err) {
      update_advertising();
  
      if (is_conn_active_profile(conn)) {
++        reconnect_debug_record(k_uptime_get(), 0xFFFFFFFF, 0xFD, true);
 +        atomic_clear(&keypress_reconnect_waiting);
 +        atomic_clear(&keypress_reconnect_burst);
 +        k_work_cancel_delayable(&keypress_reconnect_burst_timeout_work);
          LOG_DBG("Active profile connected");
          k_work_submit(&raise_profile_changed_event_work);
      }
-@@ -525,6 +599,14 @@ static void disconnected(struct bt_conn *conn, uint8_t reason) {
+@@ -525,6 +688,15 @@ static void disconnected(struct bt_conn *conn, uint8_t reason) {
          return;
      }
  
 +    if (is_conn_active_profile(conn)) {
++        reconnect_debug_record(k_uptime_get(), 0xFFFFFFFF, 0xFE, false);
 +        atomic_clear(&keypress_reconnect_burst);
 +        k_work_cancel_delayable(&keypress_reconnect_burst_timeout_work);
 +        keypress_reconnect_since = k_uptime_get();
