@@ -1,5 +1,16 @@
 # LiNEA40A — せおと配列と右手トラックボールのカスタム設定
 
+> [!WARNING]
+> **zephyr41ブランチは実験中・実機未検証です。** Zephyr 4.1 / C改マージ土台
+> （gilldish/zmk merged-base）への移行作業用で、常用版は main（v0.2.1）です。
+> 実機へ焼く場合は settings_reset（左右両方）→新ファーム→split/ホスト再ペアリングが
+> 必要になる見込みで、手順書は未整備です。旧ワークフロー（AUTO/MANUAL）と
+> Makefile はこのブランチでは削除済みです。
+>
+> 現時点で失われている挙動（D2等の判断待ち）: トラックボール加速、snipe
+> （layer 11/15の低CPI）、125Hz SWポーリング、20度回転補正、キー押下再接続
+> （スリープ復帰は旧挙動）。PMW3610は暫定でcormoran版ドライバを使用。
+
 [keyfreaksさんのLiNEA40用ZMK設定](https://github.com/keyfreaks/zmk-config-LiNEA40)をベースに、せおと配列での日本語入力、右手だけでのマウス・ブラウザー操作、Windowsでの利用に合わせて調整した個人用ファームウェア設定です。[LiNEA40本体のリポジトリ](https://github.com/keyfreaks/LiNEA40)
 
 > [!NOTE]

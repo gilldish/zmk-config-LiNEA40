@@ -64,7 +64,7 @@
 #include <zmk/matrix.h>
 
 #if IS_ENABLED(CONFIG_ZMK_SPLIT_BLE_CENTRAL_BATTERY_LEVEL_FETCHING)
-#include <zmk/split/bluetooth/central.h>
+#include <zmk/split/central.h>
 #endif /* CONFIG_ZMK_SPLIT_BLE_CENTRAL_BATTERY_LEVEL_FETCHING */
 
 LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
@@ -75,8 +75,19 @@ LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 #define EVENT_UUID   BT_UUID_128_ENCODE(0x48cde4f4, 0xf365, 0x4d41, 0x9c39, 0x75699c509e5c)
 #define DEBUG_UUID   BT_UUID_128_ENCODE(0x48cde4f5, 0xf365, 0x4d41, 0x9c39, 0x75699c509e5c)
 
-/* Implemented in the keypress-reconnect patch to ZMK's ble.c. */
-extern int zmk_ble_reconnect_debug_format(char *buf, size_t len);
+/* Phase 2 provisional: keypress-reconnect patch not yet ported to the
+ * merged base, so the f5 diagnostic characteristic returns a stub.
+ * Porting/abolishing the patch is a user decision (see phase2 report). */
+static int zmk_ble_reconnect_debug_format(char *buf, size_t len) {
+    const char *msg = "reconnect debug not available (patch not ported)";
+    size_t n = strlen(msg);
+    if (n >= len) {
+        n = len - 1;
+    }
+    memcpy(buf, msg, n);
+    buf[n] = '\0';
+    return (int)n;
+}
 
 #define PROBE_MSG_LAYER     0x01
 #define PROBE_MSG_BATTERY   0x02
@@ -209,7 +220,7 @@ static uint8_t peripheral_battery_level = BATTERY_UNKNOWN;
 static uint8_t probe_peripheral_battery(void) {
 #if IS_ENABLED(CONFIG_ZMK_SPLIT_BLE_CENTRAL_BATTERY_LEVEL_FETCHING)
     uint8_t level;
-    if (zmk_split_get_peripheral_battery_level(0, &level) == 0) {
+    if (zmk_split_central_get_peripheral_battery_level(0, &level) == 0) {
         peripheral_battery_level = level;
     }
 #endif /* CONFIG_ZMK_SPLIT_BLE_CENTRAL_BATTERY_LEVEL_FETCHING */
