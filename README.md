@@ -7,9 +7,18 @@
 > 必要になる見込みで、手順書は未整備です。旧ワークフロー（AUTO/MANUAL）と
 > Makefile はこのブランチでは削除済みです。
 >
-> 現時点で失われている挙動（D2等の判断待ち）: トラックボール加速、snipe
-> （layer 11/15の低CPI）、125Hz SWポーリング、20度回転補正、キー押下再接続
-> （スリープ復帰は旧挙動）。PMW3610は暫定でcormoran版ドライバを使用。
+> フェーズ3で旧挙動を近似再現済み（実機未検証）: トラックボール加速
+> （input processor）、snipe（layer 11/15、scaler 2/3で実効CPI400相当）、
+> 125Hz相当ポーリング（最小レポート間隔8ms）、回転補正（旧パッチ係数
+> そのまま＝実質10°）、キー押下再接続（混合土台 gilldish/zmk
+> merged-base へ移植）。PMW3610はcormoran版ドライバを使用。
+>
+> 現時点で失われている・近似になっているもの: 再接続診断記録と
+> layer-probe の f5 特性（撤去済み）、snipe時のセンサ実CPI切替
+> （粒度・rest遷移は通常時と同一）、単軸運動停止時に回転の交差成分が
+> 次の同軸運動まで配送されない場合があること、layer 14+15 同時成立時の
+> スクロール速度（旧比1.5倍）。旧パッチ3点は取込・移植・processor化が
+> 済んだためこのブランチでは削除済み（main側に残る）。
 
 [keyfreaksさんのLiNEA40用ZMK設定](https://github.com/keyfreaks/zmk-config-LiNEA40)をベースに、せおと配列での日本語入力、右手だけでのマウス・ブラウザー操作、Windowsでの利用に合わせて調整した個人用ファームウェア設定です。[LiNEA40本体のリポジトリ](https://github.com/keyfreaks/LiNEA40)
 
@@ -189,6 +198,6 @@
 | AMLのタイムアウト・除外位置、低速／スクロールの対象レイヤー | [`LiNEA40_right.overlay`](config/boards/shields/LiNEA40/LiNEA40_right.overlay) |
 | センサー設定・BLE接続間隔 | [`LiNEA40_right.conf`](config/boards/shields/LiNEA40/LiNEA40_right.conf) |
 | ZMKと外部モジュールの版 | [`config/west.yml`](config/west.yml) |
-| ビルド手順とZMKへの変更 | [`.github/workflows/`](.github/workflows/) · [`patches/`](patches/) |
+| ビルド手順とZMKへの変更 | zephyr41用ワークフローは未整備。ZMK側変更は [gilldish/zmk merged-base](https://github.com/gilldish/zmk/tree/merged-base)（旧 `patches/` は main 側参照） |
 
 [概要に戻る](#overview)

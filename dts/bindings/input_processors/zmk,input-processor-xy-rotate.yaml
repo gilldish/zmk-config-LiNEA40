@@ -1,0 +1,20 @@
+# Copyright (c) 2026
+# SPDX-License-Identifier: MIT
+
+description: |
+  Input processor rotating relative X/Y movement clockwise
+  (screen coordinates, Y down; coefficients verbatim from the old
+  "20cw" patch, which are effectively 10 degrees), replacing the
+  old input-listener patch
+  for the trackball mounting angle. Q15 coefficients with fractional
+  remainder carry; see layer-probe/xy_rotate_logic.h for the exact
+  behaviour and its documented approximation limits.
+
+compatible: "zmk,input-processor-xy-rotate"
+
+include: ip_zero_param.yaml
+
+properties:
+  type:
+    type: int
+    required: true

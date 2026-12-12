@@ -19,7 +19,13 @@
     trackball_listener {
         compatible = "zmk,input-listener";
         device = <&trackball>;
-        input-processors = <&zip_temp_layer L_MOUSE 10000>;
+        // Base chain: keep MOUSE layer alive, then pointer acceleration
+        // (old driver MOVE-mode curve), then mounting-angle rotation
+        // (old input-listener patch). Order matches the old pipeline:
+        // driver accel first, rotation last.
+        input-processors = <&zip_temp_layer L_MOUSE 10000>,
+                           <&zip_pointer_accel>,
+                           <&zip_trackball_rotate>;
 
     };
 };
@@ -64,7 +70,9 @@
         evt-type = <INPUT_EV_REL>;
         x-input-code = <INPUT_REL_X>;
         y-input-code = <INPUT_REL_Y>;
-        // NOTE(phase2/D2): cormoran driver has no snipe-layers/scroll-layers.
+        // NOTE(phase3): cormoran driver has no snipe/scroll/accel;
+        // snipe is the keymap snipe override (scaler 2/3), acceleration
+        // and rotation are input processors in the listener chains.
         // Automatic mouse layer is managed by zip_temp_layer above.
     };
 };

@@ -61,6 +61,38 @@
             center-x100 = <125>;
         };
 
+        // Pointer acceleration reproducing the old PMW3610 driver-fork
+        // curve (MOVE only): low 0.50x / max 1.20x / boost +0.35,
+        // Hill s=v^2/(v^2+c^2), speed center 1.00 counts/ms,
+        // boost center 4.00 counts/ms. See layer-probe/pointer_accel_logic.h.
+        zip_pointer_accel: zip_pointer_accel {
+            compatible = "zmk,input-processor-pointer-accel";
+            #input-processor-cells = <0>;
+            type = <INPUT_EV_REL>;
+            track-remainders;
+            low-gain-x100 = <50>;
+            max-gain-x100 = <120>;
+            center-x100 = <100>;
+            boost-x100 = <35>;
+            boost-center-x100 = <400>;
+        };
+
+        // Trackball mounting-angle rotation, coefficients verbatim from
+        // the old trackball-20cw patch on main (effectively 10 degrees; see
+        // layer-probe/xy_rotate_logic.h). Separate instances per chain
+        // so base/snipe state does not mix.
+        zip_trackball_rotate: zip_trackball_rotate {
+            compatible = "zmk,input-processor-xy-rotate";
+            #input-processor-cells = <0>;
+            type = <INPUT_EV_REL>;
+        };
+
+        zip_trackball_rotate_snipe: zip_trackball_rotate_snipe {
+            compatible = "zmk,input-processor-xy-rotate";
+            #input-processor-cells = <0>;
+            type = <INPUT_EV_REL>;
+        };
+
         zip_wheel_accel: zip_wheel_accel {
             compatible = "zmk,input-processor-scroll-accel";
             #input-processor-cells = <0>;
@@ -101,6 +133,24 @@
             <&zip_scroll_accel>,
             <&zip_xy_to_scroll_mapper>,
             <&zip_wheel_scaler 12 20>;
+    };
+
+    // Snipe (MARK=11 / MOUSE_SLOW=15): the old driver dropped CPI
+    // 600 -> 400 on these layers with no acceleration. Reproduced as
+    // scaler 2/3 (effective CPI 400) + rotation, no pointer accel.
+    // zip_temp_layer is included so ball movement keeps MOUSE(8)
+    // alive exactly as it did when snipe lived in the driver and the
+    // base chain ran; overrides replace the base chain entirely.
+    // Priority: after number_block(12) and scroller(14), so those
+    // still win when combined with 11/15, as before. One known
+    // approximation: 14+15 together scrolls at CPI600 speed now
+    // (old: highest layer 15 made the driver snipe first).
+    snipe {
+        layers = <11 15>;
+        input-processors =
+            <&zip_temp_layer 8 10000>,
+            <&zip_xy_scaler 2 3>,
+            <&zip_trackball_rotate_snipe>;
     };
 };
 

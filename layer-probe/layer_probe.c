@@ -27,12 +27,11 @@
  *                    the hold-tap decides between its tap and hold actions.
  *                    (Ordinary keys are visible to the host as regular HID
  *                    input and need no extra signal.)
- *   Reconnect dbg  48cde4f5-f365-4d41-9c39-75699c509e5c
- *                    READ, UTF-8 text snapshot of the last keypress-
- *                    triggered reconnect burst: which position/source
- *                    triggered it, how long after the host disconnect, and
- *                    the recent position events around it (diagnostic for
- *                    spurious wake-from-sleep investigation).
+ *
+ * The former reconnect-debug characteristic (48cde4f5-...) was removed
+ * together with the diagnostic recording in the keypress-reconnect
+ * patch; only the reconnect behavior itself was ported to the merged
+ * base (phase 3). Host apps must not expect f5 to exist.
  *
  * When the keyboard is used over USB, the same information is sent on a
  * second, vendor-defined HID interface (device HID_1, usage page 0xFF60,
@@ -73,21 +72,6 @@ LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 #define LAYER_UUID   BT_UUID_128_ENCODE(0x48cde4f2, 0xf365, 0x4d41, 0x9c39, 0x75699c509e5c)
 #define STATE_UUID   BT_UUID_128_ENCODE(0x48cde4f3, 0xf365, 0x4d41, 0x9c39, 0x75699c509e5c)
 #define EVENT_UUID   BT_UUID_128_ENCODE(0x48cde4f4, 0xf365, 0x4d41, 0x9c39, 0x75699c509e5c)
-#define DEBUG_UUID   BT_UUID_128_ENCODE(0x48cde4f5, 0xf365, 0x4d41, 0x9c39, 0x75699c509e5c)
-
-/* Phase 2 provisional: keypress-reconnect patch not yet ported to the
- * merged base, so the f5 diagnostic characteristic returns a stub.
- * Porting/abolishing the patch is a user decision (see phase2 report). */
-static int zmk_ble_reconnect_debug_format(char *buf, size_t len) {
-    const char *msg = "reconnect debug not available (patch not ported)";
-    size_t n = strlen(msg);
-    if (n >= len) {
-        n = len - 1;
-    }
-    memcpy(buf, msg, n);
-    buf[n] = '\0';
-    return (int)n;
-}
 
 #define PROBE_MSG_LAYER     0x01
 #define PROBE_MSG_BATTERY   0x02
@@ -247,13 +231,6 @@ static ssize_t read_state(struct bt_conn *conn, const struct bt_gatt_attr *attr,
     return bt_gatt_attr_read(conn, attr, buf, len, offset, state, sizeof(state));
 }
 
-static ssize_t read_debug(struct bt_conn *conn, const struct bt_gatt_attr *attr, void *buf,
-                          uint16_t len, uint16_t offset) {
-    static char debug_text[640];
-    const int text_len = zmk_ble_reconnect_debug_format(debug_text, sizeof(debug_text));
-    return bt_gatt_attr_read(conn, attr, buf, len, offset, debug_text, text_len);
-}
-
 /* Storage backing the (notify-only) key event characteristic value. */
 static uint8_t key_event_value[3];
 
@@ -269,9 +246,7 @@ BT_GATT_SERVICE_DEFINE(layer_probe,
     BT_GATT_CCC(NULL, BT_GATT_PERM_READ_ENCRYPT | BT_GATT_PERM_WRITE_ENCRYPT),
     BT_GATT_CHARACTERISTIC(BT_UUID_DECLARE_128(EVENT_UUID), BT_GATT_CHRC_NOTIFY,
                            BT_GATT_PERM_NONE, NULL, NULL, key_event_value),
-    BT_GATT_CCC(NULL, BT_GATT_PERM_READ_ENCRYPT | BT_GATT_PERM_WRITE_ENCRYPT),
-    BT_GATT_CHARACTERISTIC(BT_UUID_DECLARE_128(DEBUG_UUID), BT_GATT_CHRC_READ,
-                           BT_GATT_PERM_READ_ENCRYPT, read_debug, NULL, NULL));
+    BT_GATT_CCC(NULL, BT_GATT_PERM_READ_ENCRYPT | BT_GATT_PERM_WRITE_ENCRYPT));
 
 /* Attribute indices of the characteristic values inside the service above:
  * service declaration (0), then per characteristic: declaration, value, CCC. */
