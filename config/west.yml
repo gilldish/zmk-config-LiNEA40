@@ -14,8 +14,74 @@ manifest:
     # C改マージ土台（sekigon nemu-link + cormoran B'移植）
     - name: zmk
       remote: gilldish
-      revision: f097b4eedb247905e84d95f73690904822446f07
+      revision: 2f66e35aaeeb6a6cf47e9bb5d245f7392ec59321
       import: app/west.yml
+    # Zephyrは当面公式版にコミット固定（sekigon浮動参照を上書き。ドングル段で再検討）
+    - name: zephyr
+      remote: zmkfirmware
+      revision: 10ba6d0cb38bc3d258775d27982f707599320085
+      clone-depth: 1
+      import:
+        name-blocklist:
+          - acpica
+          - canopennode
+          - cmsis-nn
+          - cmsis_6
+          - chre
+          - ci-tools
+          - edtt
+          - fatfs
+          - hal_adi
+          - hal_altera
+          - hal_ambiq
+          - hal_atmel
+          - hal_cypress
+          - hal_espressif
+          - hal_ethos_u
+          - hal_gigadevice
+          - hal_infineon
+          - hal_intel
+          - hal_microchip
+          - hal_nuvoton
+          - hal_nxp
+          - hal_openisa
+          - hal_quicklogic
+          - hal_renesas
+          - hal_rpi_pico
+          - hal_silabs
+          - hal_st
+          - hal_stm32
+          - hal_tdk
+          - hal_telink
+          - hal_ti
+          - hal_wch
+          - hal_wurthelektronik
+          - hal_xtensa
+          - hostap
+          - liblc3
+          - libmctp
+          - libmetal
+          - littlefs
+          - loramac-node
+          - lz4
+          - mcuboot
+          - mcumgr
+          - mipi-sys-t
+          - net-tools
+          - nrf_wifi
+          - open-amp
+          - openthread
+          - percepio
+          - psa-arch-tests
+          - sof
+          - tf-m-tests
+          - tflite-micro
+          - thrift
+          - trusted-firmware-a
+          - trusted-firmware-m
+          - uoscore-uedhoc
+          - zephyr-lang-rust
+          - zscilib
     # nemu-linkモジュール（sekigon ZMK本体が無条件includeするため必須）
     - name: zmk-feature-nemu-link
       remote: sekigon
