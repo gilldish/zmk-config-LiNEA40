@@ -1,4 +1,4 @@
-# LiNEA40 zephyr41 branch build + BabbleSim smoke test (v3, phase 4)
+# LiNEA40 zephyr41 branch build + BabbleSim smoke test (v5, phase 4)
 # v2 (2026-12-14): bsim-smoke also runs on push to zephyr41 (案A).
 # v3 (2026-12-14): bsim failure diagnostics. Run 49294347803 failed in
 # 'Run BLE test' (exit 1) but detailed logs need auth, so v3 captures
@@ -8,6 +8,17 @@
 # v4: fix v3 regression where env assignments prefixed `set +e` and
 # BSIM_OUT_PATH never reached run-ble-test.sh; export them after
 # set +e, and pin shell: bash on the test/summary steps.
+# v5 (2026-12-14): run 49299670458 reached the test and failed with a
+# snapshot mismatch (FAILED, not "did not build"), but the annotation
+# only carried the output tail, so the first divergence was invisible.
+# v5 puts the snapshot diff head (first 40 lines, split over two
+# annotations) into the annotations, and adds a control run that
+# repeats the same test with the 7 optional extra west modules
+# deactivated via manifest.project-filter (nemu-link stays: the
+# merged base includes its headers unconditionally, so excluding it
+# cannot build). Control PASS + main FAIL implicates one of the 7;
+# control FAIL with the same diff implicates nemu-link or the
+# merged-base core. The control step never masks the main result.
 #
 # Placement when adopted: .github/workflows/build-zephyr41.yml on the
 # zephyr41 branch. Design notes: phase4-ci-design-notes.md.
@@ -429,21 +440,167 @@ jobs:
               } >> "${GITHUB_STEP_SUMMARY}" 2>/dev/null
             fi
           done
-          # Annotation: conclusion first, then output tail; per-line
-          # length cap, escape, then truncate the escaped text.
+          # Annotations: (1) conclusion + error lines + short tail,
+          # (2)(3) snapshot diff head, first 40 lines split 20+20 so
+          # each stays within the escaped-length cap. The diff head
+          # shows the FIRST divergence (handle renumbering vs missing
+          # events), which the tail alone cannot distinguish (v5).
+          # /tmp/bsim-diff.txt was written by the summary block above.
+          esc() { cut -c1-160 | sed -e 's/%/%25/g' -e 's/\r/%0D/g' \
+                    | awk 'BEGIN{ORS="%0A"} {print}' | head -c 3500; }
           msg=$( { echo "exit code: ${rc}"; \
                    grep -E "^(FAILED|PASS|PENDING):" build/tests/pass-fail.log 2>/dev/null; \
                    grep -E "cp:|error:|FAILED|No such file|Segmentation|Aborted|FATAL" \
                      /tmp/bsim-test-output.log 2>/dev/null | head -n 10; \
-                   tail -n 10 /tmp/bsim-test-output.log 2>/dev/null; } \
-                 | cut -c1-200 \
-                 | sed -e 's/%/%25/g' -e 's/\r/%0D/g' \
-                 | awk 'BEGIN{ORS="%0A"} {print}' \
-                 | head -c 3500 )
+                   tail -n 5 /tmp/bsim-test-output.log 2>/dev/null; } | esc )
           if [ "${rc}" != "0" ]; then
             echo "::error title=BabbleSim smoke failed::${msg}"
+            if [ -s /tmp/bsim-diff.txt ]; then
+              d1=$(head -n 20 /tmp/bsim-diff.txt | esc)
+              d2=$(sed -n '21,40p' /tmp/bsim-diff.txt | esc)
+              echo "::error title=BabbleSim snapshot diff head 1-20 (main)::${d1}"
+              if [ -n "${d2}" ]; then
+                echo "::error title=BabbleSim snapshot diff head 21-40 (main)::${d2}"
+              fi
+            fi
           else
             echo "::notice title=BabbleSim smoke result::${msg}"
+          fi
+          exit 0
+
+      - name: BabbleSim control run (extra modules excluded)
+        if: ${{ always() }}
+        continue-on-error: true
+        working-directory: /tmp/zmk-config/zmk/app
+        shell: bash
+        run: |
+          # Control experiment (v5): if the main run failed, repeat the
+          # same test with the 7 optional extra west modules
+          # deactivated, to separate hypothesis (1) extra-module side
+          # effects from (2) merged-base core BLE behaviour.
+          # Deactivation uses west's manifest.project-filter: Zephyr's
+          # zephyr_module.py only considers active west projects, so
+          # inactive projects are not discovered as Zephyr modules
+          # (verified locally with west list, 2026-12-14).
+          # zmk-feature-nemu-link is NOT excluded: merged-base sources
+          # include <zmk/nemu_link/control.h> unconditionally, so the
+          # test cannot build without it. A control failure therefore
+          # still leaves nemu-link vs core unresolved; that is stated
+          # in the annotation instead of being hidden.
+          # This step always exits 0 and records its own exit code, so
+          # it can never mask or invert the main result.
+          set +e
+          main_rc=$(cat /tmp/bsim-exit-code 2>/dev/null || echo "unknown")
+          if [ "${main_rc}" = "0" ] || [ "${main_rc}" = "unknown" ]; then
+            # unknown = the main test step never ran (earlier step
+            # failed); a control result then would be uninterpretable.
+            echo "skipped (main exit code: ${main_rc})" \
+              > /tmp/bsim-control-exit-code
+            echo "::notice title=BabbleSim control run::skipped (main exit code: ${main_rc})"
+            exit 0
+          fi
+          # Preserve main-run logs before the control rebuild wipes
+          # the build tree (run-ble-test.sh reuses build dirs, so a
+          # clean tree is required for the module set to change).
+          mkdir -p /tmp/bsim-main-logs
+          cp build/tests/pass-fail.log /tmp/bsim-main-logs/ 2>/dev/null
+          cp "build/${BSIM_TEST}/filtered_output.log" \
+             "build/${BSIM_TEST}/output.log" /tmp/bsim-main-logs/ 2>/dev/null
+          cp /tmp/bsim-diff.txt /tmp/bsim-main-logs/ 2>/dev/null
+          excl="-zmk-module-settings-rpc,-zmk-module-ble-management"
+          excl="${excl},-zmk-module-runtime-input-processor"
+          excl="${excl},-zmk-feature-custom-settings"
+          excl="${excl},-zmk-feature-fast-keymap"
+          excl="${excl},-zmk-driver-pmw3610-with-custom-studio-rpc"
+          excl="${excl},-zmk-rgbled-widget"
+          (cd "${BASE_DIR}" && west config manifest.project-filter -- "${excl}")
+          echo "--- west list with control filter ---"
+          (cd "${BASE_DIR}" && west list) | tee /tmp/bsim-control-west-list.txt
+          # Assert the exclusion actually took effect; if not, the
+          # control result would be meaningless, so say so loudly.
+          filter_ok=yes
+          for m in zmk-module-settings-rpc zmk-module-ble-management \
+                   zmk-module-runtime-input-processor \
+                   zmk-feature-custom-settings zmk-feature-fast-keymap \
+                   zmk-driver-pmw3610-with-custom-studio-rpc \
+                   zmk-rgbled-widget; do
+            if grep -q "^${m} " /tmp/bsim-control-west-list.txt; then
+              echo "FILTER FAILED: ${m} still active"; filter_ok=no
+            fi
+          done
+          grep -q "^zmk-feature-nemu-link " /tmp/bsim-control-west-list.txt \
+            || { echo "FILTER FAILED: nemu-link missing"; filter_ok=no; }
+          echo "control filter ok: ${filter_ok}"
+          if [ "${filter_ok}" != "yes" ]; then
+            # Exclusion did not take effect: running the test would
+            # produce a meaningless "control" result. Report and stop.
+            echo "skipped (filter failed)" > /tmp/bsim-control-exit-code
+            (cd "${BASE_DIR}" && west config -d manifest.project-filter)
+            echo "::error title=BabbleSim control skipped::project-filter did not deactivate the 7 modules; see west list in the job log"
+            exit 0
+          fi
+          rm -rf build
+          # run-ble-test.sh does not check central build/cp failures,
+          # so a stale main-run central exe in tools/bsim/bin could
+          # silently be reused, making a hybrid control. Delete the
+          # exes the script is supposed to rebuild/copy.
+          rm -f "${BASE_DIR}/tools/bsim/bin/ble_test_central.exe" \
+                "${BASE_DIR}/tools/bsim/bin/ble_test_private_central.exe" \
+                "${BASE_DIR}/tools/bsim/bin/ble_test_no_auto_sec_central.exe" \
+                "${BASE_DIR}/tools/bsim/bin/${BSIM_TEST//\//_}" \
+                "${BASE_DIR}/tools/bsim/bin/${BSIM_TEST//\//_}"_peripheral*.exe
+          export BSIM_COMPONENTS_PATH="${BASE_DIR}/tools/bsim/components"
+          export BSIM_OUT_PATH="${BASE_DIR}/tools/bsim"
+          ./run-ble-test.sh "${BSIM_TEST}" 2>&1 \
+            | tee /tmp/bsim-control-output.log
+          crc=${PIPESTATUS[0]}
+          echo "${crc}" > /tmp/bsim-control-exit-code
+          echo "control exit code: ${crc}"
+          diff -auZ "${BSIM_TEST}/snapshot.log" \
+            "build/${BSIM_TEST}/filtered_output.log" \
+            > /tmp/bsim-control-diff.txt 2>&1
+          # Restore the workspace filter whatever happened above.
+          (cd "${BASE_DIR}" && west config -d manifest.project-filter)
+          {
+            echo "## BabbleSim control run (7 extra modules excluded)"
+            echo ""
+            echo "main exit code: ${main_rc} / control exit code: ${crc}"
+            echo "filter ok: ${filter_ok} (nemu-link kept, see step comment)"
+            echo "### control pass-fail.log"
+            echo '```'
+            cat build/tests/pass-fail.log 2>/dev/null || echo "(missing)"
+            echo '```'
+            echo "### control snapshot diff head (first 100 lines)"
+            echo '```'
+            head -n 100 /tmp/bsim-control-diff.txt 2>/dev/null
+            echo '```'
+            echo "### excluded modules in control build (expect none)"
+            echo '```'
+            grep -E "settings-rpc|ble-management|runtime-input-processor|custom-settings|fast-keymap|pmw3610|rgbled" \
+              "build/${BSIM_TEST}/zephyr/zephyr_modules.txt" 2>/dev/null \
+              || echo "(none found)"
+            echo '```'
+            echo "### control output tail (last 30 lines)"
+            echo '```'
+            tail -n 30 /tmp/bsim-control-output.log 2>/dev/null
+            echo '```'
+          } >> "${GITHUB_STEP_SUMMARY}" 2>/dev/null
+          esc() { cut -c1-160 | sed -e 's/%/%25/g' -e 's/\r/%0D/g' \
+                    | awk 'BEGIN{ORS="%0A"} {print}' | head -c 3500; }
+          cmsg=$( { echo "main exit code: ${main_rc}"; \
+                    echo "control exit code: ${crc} (7 modules excluded, nemu-link kept)"; \
+                    echo "filter ok: ${filter_ok}"; \
+                    grep -E "^(FAILED|PASS|PENDING):" \
+                      build/tests/pass-fail.log 2>/dev/null; \
+                    tail -n 5 /tmp/bsim-control-output.log 2>/dev/null; } | esc )
+          if [ "${crc}" = "0" ]; then
+            echo "::notice title=BabbleSim control PASSED::${cmsg}"
+          else
+            echo "::error title=BabbleSim control failed::${cmsg}"
+            if [ -s /tmp/bsim-control-diff.txt ]; then
+              cd1=$(head -n 20 /tmp/bsim-control-diff.txt | esc)
+              echo "::error title=BabbleSim snapshot diff head 1-20 (control)::${cd1}"
+            fi
           fi
           exit 0
 
@@ -458,6 +615,15 @@ jobs:
               "${GITHUB_WORKSPACE}/bsim-logs/" \; 2>/dev/null || true
           cp /tmp/bsim-test-output.log /tmp/bsim-exit-code \
              "${GITHUB_WORKSPACE}/bsim-logs/" 2>/dev/null || true
+          # v5: main-run logs preserved before the control rebuild,
+          # plus control output/diff/west-list for offline comparison.
+          mkdir -p "${GITHUB_WORKSPACE}/bsim-logs/main" \
+                   "${GITHUB_WORKSPACE}/bsim-logs/control"
+          cp /tmp/bsim-main-logs/* "${GITHUB_WORKSPACE}/bsim-logs/main/" \
+            2>/dev/null || true
+          cp /tmp/bsim-control-output.log /tmp/bsim-control-exit-code \
+             /tmp/bsim-control-diff.txt /tmp/bsim-control-west-list.txt \
+             "${GITHUB_WORKSPACE}/bsim-logs/control/" 2>/dev/null || true
           find "${GITHUB_WORKSPACE}/bsim-logs" -type f | head -n 50
 
       - name: Upload bsim logs
