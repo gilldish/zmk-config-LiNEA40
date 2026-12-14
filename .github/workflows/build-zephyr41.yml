@@ -5,6 +5,9 @@
 # the test output and emits a tail summary to GITHUB_STEP_SUMMARY and
 # ::error annotations, which are readable via the public API/page.
 # workflow_dispatch is kept for manual runs with a custom bsim_test.
+# v4: fix v3 regression where env assignments prefixed `set +e` and
+# BSIM_OUT_PATH never reached run-ble-test.sh; export them after
+# set +e, and pin shell: bash on the test/summary steps.
 #
 # Placement when adopted: .github/workflows/build-zephyr41.yml on the
 # zephyr41 branch. Design notes: phase4-ci-design-notes.md.
@@ -327,15 +330,19 @@ jobs:
 
       - name: Run BLE test
         working-directory: /tmp/zmk-config/zmk/app
+        shell: bash
         run: |
           echo "BSIM_TEST=${BSIM_TEST}"
           # Capture full output: run-ble-test.sh hides west build output
           # (> /dev/null) and only prints FAILED/PASS lines, and the
           # detailed job log needs auth to read. The summary step below
           # republishes the tail so it is visible via the public API.
-          BSIM_COMPONENTS_PATH="${BASE_DIR}/tools/bsim/components" \
-          BSIM_OUT_PATH="${BASE_DIR}/tools/bsim" \
+          # v4 fix: in v3 the env assignments prefixed `set +e`, so they
+          # applied to the set builtin and never reached the script
+          # ("BSIM_OUT_PATH needs to be set"). set +e first, then export.
           set +e
+          export BSIM_COMPONENTS_PATH="${BASE_DIR}/tools/bsim/components"
+          export BSIM_OUT_PATH="${BASE_DIR}/tools/bsim"
           ./run-ble-test.sh "${BSIM_TEST}" 2>&1 | tee /tmp/bsim-test-output.log
           rc=${PIPESTATUS[0]}
           echo "${rc}" > /tmp/bsim-exit-code
@@ -345,6 +352,7 @@ jobs:
       - name: Summarize BabbleSim result
         if: ${{ always() }}
         continue-on-error: true
+        shell: bash
         run: |
           # Publish diagnostics where they can be read without auth:
           # the job summary page and check-run annotations (public API).
