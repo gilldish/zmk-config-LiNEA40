@@ -102,6 +102,12 @@ manifest:
     - name: zmk-feature-fast-keymap
       remote: cormoran
       revision: 21d9af3c2ad694f823ad007b361b091c1e366eee
+    - name: zmk-feature-runtime-combo
+      remote: cormoran
+      revision: d9490e7b5d41c516221d131241009e81740efcee
+    - name: zmk-feature-runtime-macro
+      remote: cormoran
+      revision: 38530962eb7061b60efcb98e84585cfb1f0cb6de
     # PMW3610: D2判断待ちのため暫定でcormoran版（対応表はフェーズ2レポート参照）
     - name: zmk-driver-pmw3610-with-custom-studio-rpc
       remote: cormoran

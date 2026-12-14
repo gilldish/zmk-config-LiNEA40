@@ -37,6 +37,7 @@ struct pointer_accel_config {
     int32_t center_x100;
     int32_t boost_x100;
     int32_t boost_center_x100;
+    int32_t exponent; /* Hill exponent; 0 means the historical default 2 */
 };
 
 struct pointer_accel_state {
@@ -63,17 +64,56 @@ static inline int32_t pointer_accel_gain_x100(const struct pointer_accel_config 
         speed_x100 = 4000;
     }
 
-    int64_t vn = (int64_t)speed_x100 * speed_x100;
-    int64_t cn = (int64_t)cfg->center_x100 * cfg->center_x100;
+    /* Hill curve with runtime exponent e (default 2, the historical
+     * value): s = v^e / (v^e + center^e), boost uses exponent 2e.
+     * e is clamped to 1..3 and speed is capped above. For e <= 2 the
+     * direct integer form fits int64 and e == 2 is the exact
+     * historical arithmetic; e == 3 uses a ratio fixed-point form
+     * for the boost term (see below). */
+    int32_t e = cfg->exponent;
+    if (e < 1 || e > 3) {
+        e = 2;
+    }
+    int64_t vn = 1, cn = 1;
+    for (int32_t i = 0; i < e; i++) {
+        vn *= speed_x100;
+        cn *= cfg->center_x100;
+    }
     int32_t s_x10000 = (int32_t)(vn * 10000 / (vn + cn));
     int32_t gain_x100 =
         cfg->low_gain_x100 + (cfg->max_gain_x100 - cfg->low_gain_x100) * s_x10000 / 10000;
 
     if (cfg->boost_x100 > 0) {
-        int64_t bn = vn * vn;
-        int64_t bc0 = (int64_t)cfg->boost_center_x100 * cfg->boost_center_x100;
-        int64_t bc = bc0 * bc0;
-        int32_t bs_x10000 = (int32_t)(bn * 10000 / (bn + bc));
+        int32_t bs_x10000;
+        if (e == 3) {
+            /* Ratio fixed-point form: v^6 / boost_center^6 would
+             * overflow int64, so compute r^6 in x10000 fixed point
+             * (r <= 1 on both branches) and derive
+             * bs = 1 / (1 + (boost_center/v)^6). */
+            int64_t r_x10000, rn = 10000;
+            if (speed_x100 >= cfg->boost_center_x100) {
+                r_x10000 = (int64_t)cfg->boost_center_x100 * 10000 / speed_x100;
+                for (int32_t i = 0; i < 6; i++) {
+                    rn = rn * r_x10000 / 10000;
+                }
+                bs_x10000 = (int32_t)(100000000LL / (10000 + rn));
+            } else {
+                r_x10000 = (int64_t)speed_x100 * 10000 / cfg->boost_center_x100;
+                for (int32_t i = 0; i < 6; i++) {
+                    rn = rn * r_x10000 / 10000;
+                }
+                bs_x10000 = (int32_t)(rn * 10000 / (10000 + rn));
+            }
+        } else {
+            /* e <= 2: exact historical integer arithmetic
+             * (4000^4 * 10000 fits int64). */
+            int64_t bn = 1, bc = 1;
+            for (int32_t i = 0; i < 2 * e; i++) {
+                bn *= speed_x100;
+                bc *= cfg->boost_center_x100;
+            }
+            bs_x10000 = (int32_t)(bn * 10000 / (bn + bc));
+        }
         gain_x100 += cfg->boost_x100 * bs_x10000 / 10000;
     }
 
