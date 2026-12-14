@@ -45,9 +45,27 @@ LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
  * required for these settings to appear in DYA Studio at all. The
  * handler itself handles nothing: editing goes through the generic
  * custom-settings RPC surface, exactly like the sample settings in
- * zmk-feature-custom-settings (zmk_config_sample). */
+ * zmk-feature-custom-settings (zmk_config_sample).
+ *
+ * Where these six settings are visible in DYA Studio (verified
+ * against cormoran/dya-studio sources, 2026-12-15): Settings tab ->
+ * "Advanced Settings" (collapsed by default; expanding it triggers
+ * the unscoped ListSettings load) -> the "linea40_pointer_accel"
+ * section. They do NOT appear on the Trackball page: that page's
+ * custom-settings list is scoped to the PMW3610 driver's
+ * "cormoran__pmw3610" identifier only, next to the runtime input
+ * processor ("mouse") controls. The Custom Subsystems page only
+ * lists subsystem cards and links to their Web UI; it does not edit
+ * settings itself.
+ *
+ * The UI URL therefore points at the generic custom-settings web
+ * editor (the same URL the cormoran_custom_settings subsystem
+ * advertises), so the Custom Subsystems card for this subsystem
+ * links to a page that can actually list/edit these settings
+ * (grouped under "linea40_pointer_accel") instead of showing
+ * "No web UI available for this subsystem." */
 static struct zmk_rpc_custom_subsystem_meta pointer_accel_custom_settings_meta = {
-    ZMK_RPC_CUSTOM_SUBSYSTEM_UI_URLS(),
+    ZMK_RPC_CUSTOM_SUBSYSTEM_UI_URLS("https://cormoran.github.io/zmk-feature-custom-settings/"),
     .security = ZMK_STUDIO_RPC_HANDLER_UNSECURED,
 };
 

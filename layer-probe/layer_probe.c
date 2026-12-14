@@ -28,10 +28,22 @@
  *                    (Ordinary keys are visible to the host as regular HID
  *                    input and need no extra signal.)
  *
- * The former reconnect-debug characteristic (48cde4f5-...) was removed
- * together with the diagnostic recording in the keypress-reconnect
- * patch; only the reconnect behavior itself was ported to the merged
- * base (phase 3). Host apps must not expect f5 to exist.
+ *   Resolution dbg 48cde4f5-f365-4d41-9c39-75699c509e5c
+ *                    READ, UTF-8 text snapshot of the Resolution
+ *                    Multiplier diagnostic ring log recorded in the
+ *                    merged base (feature-report writes/reads and
+ *                    Bluetooth connect/disconnect/security events
+ *                    with timestamps and held values). Diagnostic
+ *                    for the BLE scroll-jump-after-sleep/resume
+ *                    investigation (2026-12-15); observation only.
+ *                    This reuses the UUID of the former
+ *                    reconnect-debug characteristic (removed in
+ *                    phase 3 together with its recording code) so
+ *                    the display app's existing f5 polling path
+ *                    (read every 5 s, append to debug.log on change)
+ *                    picks it up unchanged. Remove together with
+ *                    the base-side recording once the mechanism is
+ *                    identified.
  *
  * When the keyboard is used over USB, the same information is sent on a
  * second, vendor-defined HID interface (device HID_1, usage page 0xFF60,
@@ -43,6 +55,7 @@
  * The messages are zero-padded to the full 32-byte report size.
  */
 
+#include <stdio.h>
 #include <string.h>
 
 #include <zephyr/device.h>
@@ -61,6 +74,9 @@
 #include <zmk/events/position_state_changed.h>
 #include <zmk/keymap.h>
 #include <zmk/matrix.h>
+#if IS_ENABLED(CONFIG_ZMK_POINTING_SMOOTH_SCROLLING)
+#include <zmk/pointing/resolution_multipliers.h>
+#endif /* CONFIG_ZMK_POINTING_SMOOTH_SCROLLING */
 
 #if IS_ENABLED(CONFIG_ZMK_SPLIT_BLE_CENTRAL_BATTERY_LEVEL_FETCHING)
 #include <zmk/split/central.h>
@@ -72,6 +88,7 @@ LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 #define LAYER_UUID   BT_UUID_128_ENCODE(0x48cde4f2, 0xf365, 0x4d41, 0x9c39, 0x75699c509e5c)
 #define STATE_UUID   BT_UUID_128_ENCODE(0x48cde4f3, 0xf365, 0x4d41, 0x9c39, 0x75699c509e5c)
 #define EVENT_UUID   BT_UUID_128_ENCODE(0x48cde4f4, 0xf365, 0x4d41, 0x9c39, 0x75699c509e5c)
+#define DEBUG_UUID   BT_UUID_128_ENCODE(0x48cde4f5, 0xf365, 0x4d41, 0x9c39, 0x75699c509e5c)
 
 #define PROBE_MSG_LAYER     0x01
 #define PROBE_MSG_BATTERY   0x02
@@ -231,6 +248,24 @@ static ssize_t read_state(struct bt_conn *conn, const struct bt_gatt_attr *attr,
     return bt_gatt_attr_read(conn, attr, buf, len, offset, state, sizeof(state));
 }
 
+/* Resolution Multiplier diagnostic snapshot (f5). The text is
+ * regenerated only at offset 0 so a long read returns one consistent
+ * snapshot even if a new event is recorded between chunks. */
+static ssize_t read_debug(struct bt_conn *conn, const struct bt_gatt_attr *attr, void *buf,
+                          uint16_t len, uint16_t offset) {
+    static char debug_text[2560];
+    static int debug_text_len;
+
+    if (offset == 0) {
+#if IS_ENABLED(CONFIG_ZMK_POINTING_SMOOTH_SCROLLING)
+        debug_text_len = zmk_pointing_resolution_diag_format(debug_text, sizeof(debug_text));
+#else
+        debug_text_len = snprintf(debug_text, sizeof(debug_text), "resdiag unavailable");
+#endif
+    }
+    return bt_gatt_attr_read(conn, attr, buf, len, offset, debug_text, debug_text_len);
+}
+
 /* Storage backing the (notify-only) key event characteristic value. */
 static uint8_t key_event_value[3];
 
@@ -246,7 +281,9 @@ BT_GATT_SERVICE_DEFINE(layer_probe,
     BT_GATT_CCC(NULL, BT_GATT_PERM_READ_ENCRYPT | BT_GATT_PERM_WRITE_ENCRYPT),
     BT_GATT_CHARACTERISTIC(BT_UUID_DECLARE_128(EVENT_UUID), BT_GATT_CHRC_NOTIFY,
                            BT_GATT_PERM_NONE, NULL, NULL, key_event_value),
-    BT_GATT_CCC(NULL, BT_GATT_PERM_READ_ENCRYPT | BT_GATT_PERM_WRITE_ENCRYPT));
+    BT_GATT_CCC(NULL, BT_GATT_PERM_READ_ENCRYPT | BT_GATT_PERM_WRITE_ENCRYPT),
+    BT_GATT_CHARACTERISTIC(BT_UUID_DECLARE_128(DEBUG_UUID), BT_GATT_CHRC_READ,
+                           BT_GATT_PERM_READ_ENCRYPT, read_debug, NULL, NULL));
 
 /* Attribute indices of the characteristic values inside the service above:
  * service declaration (0), then per characteristic: declaration, value, CCC. */
