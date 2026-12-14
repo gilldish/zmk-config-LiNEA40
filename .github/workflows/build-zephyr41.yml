@@ -1,4 +1,6 @@
-# LiNEA40 zephyr41 branch build + BabbleSim smoke test (DRAFT, phase 4)
+# LiNEA40 zephyr41 branch build + BabbleSim smoke test (v2, phase 4)
+# v2 (2026-12-14): bsim-smoke also runs on push to zephyr41 (案A).
+# workflow_dispatch is kept for manual runs with a custom bsim_test.
 #
 # Placement when adopted: .github/workflows/build-zephyr41.yml on the
 # zephyr41 branch. Design notes: phase4-ci-design-notes.md.
@@ -247,14 +249,24 @@ jobs:
 
   # BabbleSim smoke test: prove ONE official BLE test runs end to end on
   # a GitHub-hosted runner (the local VM kills the 32-bit bsim exes with
-  # SIGSYS). Manual dispatch only until proven; then consider moving it
-  # to push (paths: config/**, layer-probe/**) or a nightly schedule.
-  # This tests the merged-base zmk pinned by config/west.yml, using its
-  # own app/tests/ble + app/run-ble-test.sh, mirroring the official
-  # zmkfirmware/zmk ble-test.yml job.
+  # SIGSYS). Runs on every push to zephyr41 (same paths filter as the
+  # build job, since the trigger is shared) and on manual dispatch.
+  # Rationale (案A, 2026-12-14): the Run workflow button only appears
+  # when the file exists on the default branch (main), which we keep
+  # untouched, so dispatch-only would leave this job unreachable.
+  # This job has no `needs:` on the build job, so it runs in parallel
+  # and its failure cannot block the firmware artifacts; it only turns
+  # the overall run red, which is intentional so failures stay visible
+  # (no continue-on-error). This tests the merged-base zmk pinned by
+  # config/west.yml, using its own app/tests/ble + app/run-ble-test.sh,
+  # mirroring the official zmkfirmware/zmk ble-test.yml job.
   bsim-smoke:
-    name: BabbleSim smoke (${{ inputs.bsim_test }})
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_bsim }}
+    name: BabbleSim smoke (${{ inputs.bsim_test || 'tests/ble/split/basic' }})
+    if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.run_bsim) }}
+    env:
+      # inputs.* is empty on push events, so fall back to the default
+      # test path; on dispatch the input value is used as before.
+      BSIM_TEST: ${{ inputs.bsim_test || 'tests/ble/split/basic' }}
     runs-on: ubuntu-latest
     container:
       image: docker.io/zmkfirmware/zmk-build-arm:4.1
@@ -303,18 +315,19 @@ jobs:
           ls tools/bsim
           test -f tools/bsim/Makefile
           test -f zmk/app/run-ble-test.sh
-          test -d "zmk/app/${{ inputs.bsim_test }}"
+          test -d "zmk/app/${BSIM_TEST}"
 
       - name: Build BabbleSim components
         working-directory: /tmp/zmk-config/tools/bsim
         run: make everything
 
-      - name: Run BLE test (${{ inputs.bsim_test }})
+      - name: Run BLE test
         working-directory: /tmp/zmk-config/zmk/app
         run: |
+          echo "BSIM_TEST=${BSIM_TEST}"
           BSIM_COMPONENTS_PATH="${BASE_DIR}/tools/bsim/components" \
           BSIM_OUT_PATH="${BASE_DIR}/tools/bsim" \
-          ./run-ble-test.sh "${{ inputs.bsim_test }}"
+          ./run-ble-test.sh "${BSIM_TEST}"
 
       - name: Collect logs
         if: ${{ always() }}
