@@ -32,6 +32,35 @@ LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
  * with nothing saved the behaviour is identical to before. Values are
  * x100 fixed point, matching the DT property names. */
 #define POINTER_ACCEL_SETTINGS_ID "linea40_pointer_accel"
+
+#if IS_ENABLED(CONFIG_ZMK_STUDIO_RPC)
+#include <zmk/studio/custom.h>
+
+/* The generic custom-settings ListSettings handler resolves each
+ * setting's subsystem id to a registered Studio RPC custom subsystem
+ * index and silently drops entries that do not resolve (see
+ * setting_to_proto in zmk-feature-custom-settings; the runtime input
+ * processor module documents the same requirement for its
+ * "cormoran_rip" id). Registering a same-named subsystem is therefore
+ * required for these settings to appear in DYA Studio at all. The
+ * handler itself handles nothing: editing goes through the generic
+ * custom-settings RPC surface, exactly like the sample settings in
+ * zmk-feature-custom-settings (zmk_config_sample). */
+static struct zmk_rpc_custom_subsystem_meta pointer_accel_custom_settings_meta = {
+    ZMK_RPC_CUSTOM_SUBSYSTEM_UI_URLS(),
+    .security = ZMK_STUDIO_RPC_HANDLER_UNSECURED,
+};
+
+static bool linea40_pointer_accel_handle_request(const zmk_custom_CallRequest *req,
+                                                  pb_callback_t *res) {
+    ARG_UNUSED(req);
+    ARG_UNUSED(res);
+    return false;
+}
+
+ZMK_RPC_CUSTOM_SUBSYSTEM(linea40_pointer_accel, &pointer_accel_custom_settings_meta,
+                         linea40_pointer_accel_handle_request);
+#endif /* CONFIG_ZMK_STUDIO_RPC */
 #define POINTER_ACCEL_SETTING(_name, _key, _default, _lo, _hi)                                    \
     ZMK_CUSTOM_SETTING_DEFINE(_name, POINTER_ACCEL_SETTINGS_ID, _key,                             \
                               ZMK_CUSTOM_SETTING_VALUE_TYPE_INT32,                                 \
