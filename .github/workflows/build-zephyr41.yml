@@ -137,7 +137,7 @@ jobs:
           west zephyr-export
           west list
           # Assert resolved revisions match the pins (cache/manifest drift guard)
-          test "$(git -C zmk rev-parse HEAD)" = "2f66e35aaeeb6a6cf47e9bb5d245f7392ec59321"
+          test "$(git -C zmk rev-parse HEAD)" = "8264267264d28a52f0b087f910c650d6598fc4d9"
           test "$(git -C zephyr rev-parse HEAD)" = "10ba6d0cb38bc3d258775d27982f707599320085"
 
       - name: West build (${{ matrix.name }})
