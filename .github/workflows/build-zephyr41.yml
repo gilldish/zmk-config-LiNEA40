@@ -1,5 +1,9 @@
-# LiNEA40 zephyr41 branch build + BabbleSim smoke test (v2, phase 4)
+# LiNEA40 zephyr41 branch build + BabbleSim smoke test (v3, phase 4)
 # v2 (2026-12-14): bsim-smoke also runs on push to zephyr41 (案A).
+# v3 (2026-12-14): bsim failure diagnostics. Run 49294347803 failed in
+# 'Run BLE test' (exit 1) but detailed logs need auth, so v3 captures
+# the test output and emits a tail summary to GITHUB_STEP_SUMMARY and
+# ::error annotations, which are readable via the public API/page.
 # workflow_dispatch is kept for manual runs with a custom bsim_test.
 #
 # Placement when adopted: .github/workflows/build-zephyr41.yml on the
@@ -325,17 +329,128 @@ jobs:
         working-directory: /tmp/zmk-config/zmk/app
         run: |
           echo "BSIM_TEST=${BSIM_TEST}"
+          # Capture full output: run-ble-test.sh hides west build output
+          # (> /dev/null) and only prints FAILED/PASS lines, and the
+          # detailed job log needs auth to read. The summary step below
+          # republishes the tail so it is visible via the public API.
           BSIM_COMPONENTS_PATH="${BASE_DIR}/tools/bsim/components" \
           BSIM_OUT_PATH="${BASE_DIR}/tools/bsim" \
-          ./run-ble-test.sh "${BSIM_TEST}"
+          set +e
+          ./run-ble-test.sh "${BSIM_TEST}" 2>&1 | tee /tmp/bsim-test-output.log
+          rc=${PIPESTATUS[0]}
+          echo "${rc}" > /tmp/bsim-exit-code
+          echo "run-ble-test.sh exit code: ${rc}"
+          exit "${rc}"
+
+      - name: Summarize BabbleSim result
+        if: ${{ always() }}
+        continue-on-error: true
+        run: |
+          # Publish diagnostics where they can be read without auth:
+          # the job summary page and check-run annotations (public API).
+          # This step must never fail or mask the test result: set +e,
+          # tolerate missing dirs/files, always exit 0.
+          set +e
+          cd "${BASE_DIR}/zmk/app" 2>/dev/null
+          rc=$(cat /tmp/bsim-exit-code 2>/dev/null || echo "unknown")
+          {
+            echo "## BabbleSim smoke: ${BSIM_TEST} (exit code: ${rc})"
+            echo ""
+            echo "### resolved revisions"
+            echo '```'
+            echo "zmk:    $(git -C "${BASE_DIR}/zmk" rev-parse HEAD 2>/dev/null)"
+            echo "zephyr: $(git -C "${BASE_DIR}/zephyr" rev-parse HEAD 2>/dev/null)"
+            for d in modules/bsim_hw_models/nrf_hw_models modules/hal/nordic; do
+              if [ -d "${BASE_DIR}/${d}" ]; then echo "present: ${d}"; else echo "MISSING: ${d}"; fi
+            done
+            echo '```'
+            echo "### pass-fail.log"
+            echo '```'
+            cat build/tests/pass-fail.log 2>/dev/null || echo "(missing)"
+            echo '```'
+            echo "### snapshot diff (snapshot vs filtered_output)"
+            echo '```'
+            diff -auZ "${BSIM_TEST}/snapshot.log" \
+              "build/${BSIM_TEST}/filtered_output.log" > /tmp/bsim-diff.txt 2>&1
+            drc=$?
+            if [ "${drc}" -eq 0 ]; then echo "(identical)";
+            elif [ "${drc}" -eq 1 ]; then head -n 100 /tmp/bsim-diff.txt;
+            else echo "(diff error rc=${drc})"; cat /tmp/bsim-diff.txt; fi
+            echo '```'
+            echo "### log line counts"
+            echo '```'
+            wc -l "${BSIM_TEST}/snapshot.log" \
+                  "build/${BSIM_TEST}/filtered_output.log" \
+                  "build/${BSIM_TEST}/output.log" 2>/dev/null
+            echo '```'
+            echo "### built executables"
+            echo '```'
+            for f in ble_test_central.exe ble_test_private_central.exe \
+                     ble_test_no_auto_sec_central.exe bs_2G4_phy_v1 \
+                     bs_device_handbrake; do
+              if [ -f "${BASE_DIR}/tools/bsim/bin/${f}" ]; then echo "present: ${f}";
+              else echo "MISSING: ${f}"; fi
+            done
+            ls "${BASE_DIR}/tools/bsim/bin" 2>/dev/null | grep -i tests_ble || echo "(no test exe)"
+            echo '```'
+            echo "### error-pattern lines from test output"
+            echo '```'
+            grep -E "cp:|error:|Error|FAILED|No such file|Segmentation|Aborted|FATAL" \
+              /tmp/bsim-test-output.log 2>/dev/null | head -n 40 || echo "(none)"
+            echo '```'
+            echo "### test output tail (last 60 lines)"
+            echo '```'
+            tail -n 60 /tmp/bsim-test-output.log 2>/dev/null || echo "(missing)"
+            echo '```'
+          } >> "${GITHUB_STEP_SUMMARY}" 2>/dev/null
+          # If a build output is missing, rerun that west build without
+          # redirection so the actual compile/CMake error is captured
+          # (run-ble-test.sh discards it to /dev/null). Successful
+          # builds rerun as no-ops.
+          export BSIM_COMPONENTS_PATH="${BASE_DIR}/tools/bsim/components"
+          export BSIM_OUT_PATH="${BASE_DIR}/tools/bsim"
+          for spec in "build/tests/ble/central:tests/ble/central:" \
+                      "build/${BSIM_TEST}:${BSIM_TEST}:"; do
+            bdir="${spec%%:*}"; src="${spec#*:}"; src="${src%%:*}"
+            if [ -d "${bdir}" ] && ! ls "${bdir}/zephyr/"*.exe >/dev/null 2>&1; then
+              {
+                echo "### rerun of missing build: ${bdir} (tail)"
+                echo '```'
+                west build -d "${bdir}" -b nrf52_bsim "${src}" 2>&1 | tail -n 60
+                echo '```'
+              } >> "${GITHUB_STEP_SUMMARY}" 2>/dev/null
+            fi
+          done
+          # Annotation: conclusion first, then output tail; per-line
+          # length cap, escape, then truncate the escaped text.
+          msg=$( { echo "exit code: ${rc}"; \
+                   grep -E "^(FAILED|PASS|PENDING):" build/tests/pass-fail.log 2>/dev/null; \
+                   grep -E "cp:|error:|FAILED|No such file|Segmentation|Aborted|FATAL" \
+                     /tmp/bsim-test-output.log 2>/dev/null | head -n 10; \
+                   tail -n 10 /tmp/bsim-test-output.log 2>/dev/null; } \
+                 | cut -c1-200 \
+                 | sed -e 's/%/%25/g' -e 's/\r/%0D/g' \
+                 | awk 'BEGIN{ORS="%0A"} {print}' \
+                 | head -c 3500 )
+          if [ "${rc}" != "0" ]; then
+            echo "::error title=BabbleSim smoke failed::${msg}"
+          else
+            echo "::notice title=BabbleSim smoke result::${msg}"
+          fi
+          exit 0
 
       - name: Collect logs
         if: ${{ always() }}
         run: |
           mkdir -p "${GITHUB_WORKSPACE}/bsim-logs"
-          cp -R /tmp/zmk-config/zmk/app/build/tests \
-                "${GITHUB_WORKSPACE}/bsim-logs/" 2>/dev/null || true
-          find "${GITHUB_WORKSPACE}/bsim-logs" -name "*.log" | head -n 50
+          # Log files only (official parity); copying the whole build
+          # tree produced a 111MB artifact on run 49294347803.
+          cd /tmp/zmk-config/zmk/app 2>/dev/null && \
+            find build -name "*.log" -exec cp --parents {} \
+              "${GITHUB_WORKSPACE}/bsim-logs/" \; 2>/dev/null || true
+          cp /tmp/bsim-test-output.log /tmp/bsim-exit-code \
+             "${GITHUB_WORKSPACE}/bsim-logs/" 2>/dev/null || true
+          find "${GITHUB_WORKSPACE}/bsim-logs" -type f | head -n 50
 
       - name: Upload bsim logs
         if: ${{ always() }}
