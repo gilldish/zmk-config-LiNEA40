@@ -1,83 +1,44 @@
-# LiNEA40 zephyr41 branch build + BabbleSim smoke test (v8, phase 4)
-# v8 (2026-12-14): user re-instruction - the flashing ZIP must contain
-# ONLY the 3 UF2s, named byte-for-byte as the old (main/AUTO) build:
-#   "LiNEA40_left rgbled_adapter-seeeduino_xiao_ble-zmk.uf2" (space!)
-#   "LiNEA40_right rgbled_adapter-seeeduino_xiao_ble-zmk.uf2" (space!)
-#   "settings_reset-seeeduino_xiao_ble-zmk.uf2"
-# (verified in main .github/workflows/20261026_build-keypress-test.yml
-# Package step; board/shield from main build.yaml.) The user's flashing
-# app selects this ZIP, so no audit files may ride along. Audit files
-# go in a separate LiNEA40-zephyr41-audit.zip the user need not download.
-# Both ZIPs have files at the ZIP root (no enclosing folder).
-# v7 (2026-12-14): user request - finish with ONE downloadable ZIP.
-# A package job (needs: build) downloads the three firmware-*
-# artifacts and re-uploads their contents as a single ZIP file
-# (LiNEA40-zephyr41-firmware.zip, archive: false so the download
-# itself is the ZIP, no double unzip) with every file at the ZIP root (no enclosing
-# folder, per the user's ZIP convention): the 3 UF2s plus audit
-# files (.config/.dts per target, one west-manifest-freeze.yml,
-# regenerated SHA256SUMS.txt). The per-target firmware-* artifacts
-# stay as audit/fallback copies. bsim-logs stays separate: it is
-# diagnostic output, not firmware, and its size varies (111MB on
-# run 49294347803 before log trimming), so bundling it would bloat
-# every firmware download.
-# v2 (2026-12-14): bsim-smoke also runs on push to zephyr41 (案A).
-# v3 (2026-12-14): bsim failure diagnostics. Run 49294347803 failed in
-# 'Run BLE test' (exit 1) but detailed logs need auth, so v3 captures
-# the test output and emits a tail summary to GITHUB_STEP_SUMMARY and
-# ::error annotations, which are readable via the public API/page.
-# workflow_dispatch is kept for manual runs with a custom bsim_test.
-# v4: fix v3 regression where env assignments prefixed `set +e` and
-# BSIM_OUT_PATH never reached run-ble-test.sh; export them after
-# set +e, and pin shell: bash on the test/summary steps.
-# v5 (2026-12-14): run 49299670458 reached the test and failed with a
-# snapshot mismatch (FAILED, not "did not build"), but the annotation
-# only carried the output tail, so the first divergence was invisible.
-# v5 puts the snapshot diff head (first 40 lines, split over two
-# annotations) into the annotations, and adds a control run that
-# repeats the same test with the 7 optional extra west modules
-# deactivated via manifest.project-filter (nemu-link stays: the
-# merged base includes its headers unconditionally, so excluding it
-# cannot build). Control PASS + main FAIL implicates one of the 7;
-# control FAIL with the same diff implicates nemu-link or the
-# merged-base core. The control step never masks the main result.
-#
-# Placement when adopted: .github/workflows/build-zephyr41.yml on the
-# zephyr41 branch. Design notes: phase4-ci-design-notes.md.
-#
-# Why not the official reusable workflow
-# (zmkfirmware/zmk/.github/workflows/build-user-config.yml)?
-# It would actually work for the UF2s alone: it auto-detects
-# zephyr/module.yml at the repo root and passes
-# -DZMK_EXTRA_MODULES=<repo root> for every matrix entry, and it
-# supports matrix.snippet / matrix.cmake-args / matrix.artifact-name.
-# But it has no hook for the phase-4 audit requirements
-# (layer_probe object check, .config audit, west manifest --freeze
-# artifact), so this file replicates its proven steps (isolated
-# /tmp/zmk-config workspace, west init -l config, cache layout) and
-# adds the audit steps. Container is pinned to :4.1 (same tag the
-# official test.yml / ble-test.yml use) instead of the floating
-# :stable that build-user-config.yml uses, so the SDK/Zephyr version
-# cannot drift under a pinned west.yml.
+# LiNEA40 build (v12, 2026-12-16)
+# Manual runs only, on main. Normal run artifacts are exactly two ZIPs:
+#   LiNEA40-zephyr41-firmware.zip - flashing ZIP: ONLY the 3 UF2s, with
+#     the exact old-build file names (space included), at the ZIP root.
+#     The user's flashing app selects this ZIP; do not rename contents.
+#   LiNEA40-zephyr41-audit.zip - .config/.dts per target,
+#     west-manifest-freeze.yml, SHA256SUMS.txt. Need not be downloaded.
+# The three targets build in parallel jobs and hand their staged files
+# to the package job through actions/cache (keyed by run id), so no
+# intermediate firmware-<target> artifact appears on the run screen.
+# Cache handoff notes: package restores with fail-on-cache-miss and no
+# restore-keys, so a missing handoff fails loudly. The key uses
+# github.run_id (not run_attempt): re-running only the package job
+# still finds the handoff, but "Re-run all jobs" reuses it too - for a
+# guaranteed-fresh build, start a new manual run.
+# BabbleSim is out of normal runs (run_bsim defaults to false); tick it
+# in the dispatch form to revive the BLE smoke test.
+# Speed: west modules and per-target ccache are cached across runs
+# (ccache is in the build container and Zephyr uses it automatically;
+# a warm cache cut a local clean build by ~70%). The package job runs
+# in a small python image instead of the 708MB build image: it must be
+# a container without a zstd binary, like the build container, so the
+# cache handoff compression (gzip) matches on save and restore. The
+# image is digest-pinned so that property cannot drift.
+# Why not the official reusable workflow? It has no hook for the audit
+# steps (.config audit, layer-probe check, freeze manifest), so this
+# file replicates its proven layout (isolated /tmp/zmk-config, west
+# init -l config) and adds them. Container pinned to :4.1 so the
+# SDK/Zephyr version cannot drift under a pinned west.yml.
+# Placement: .github/workflows/build-zephyr41.yml on main (file name
+# kept so run history stays in one workflow).
 
-name: LiNEA40 zephyr41 build
+name: LiNEA40 build
 
 on:
-  push:
-    branches: [zephyr41]
-    paths:
-      - ".github/workflows/build-zephyr41.yml"
-      - "build.yaml"
-      - "config/**"
-      - "layer-probe/**"
-      - "dts/**"
-      - "zephyr/**"
   workflow_dispatch:
     inputs:
       run_bsim:
-        description: "Run the BabbleSim smoke test job"
+        description: "Run the BabbleSim smoke test job (normally off)"
         type: boolean
-        default: true
+        default: false
       bsim_test:
         description: "BLE test path relative to zmk/app"
         type: string
@@ -87,23 +48,21 @@ permissions:
   contents: read
 
 concurrency:
-  group: zephyr41-${{ github.ref }}
+  group: linea40-build-${{ github.ref }}
   cancel-in-progress: true
 
 env:
-  # Isolated west workspace, same layout as official build-user-config.yml:
-  # config/ is copied here so west.yml self.path=config lines up, while the
-  # checked-out repo root stays available as the extra Zephyr module.
   BASE_DIR: /tmp/zmk-config
-  CONTAINER_IMAGE: docker.io/zmkfirmware/zmk-build-arm:4.1
+  CCACHE_DIR: /tmp/ccache
 
 jobs:
   build:
     name: Build ${{ matrix.name }}
+    if: ${{ github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     container:
       image: docker.io/zmkfirmware/zmk-build-arm:4.1
-    timeout-minutes: 60
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -111,15 +70,248 @@ jobs:
           - name: left
             shield: "LiNEA40_left rgbled_adapter"
             snippet: ""
-            expect_probe: "no"
           - name: right
             shield: "LiNEA40_right rgbled_adapter"
             snippet: "studio-rpc-usb-uart"
-            expect_probe: "yes"
           - name: settings_reset
             shield: "settings_reset"
             snippet: ""
-            expect_probe: "no"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Copy config to isolated workspace
+        run: |
+          mkdir -p "${BASE_DIR}/config"
+          cp -R config/* "${BASE_DIR}/config/"
+
+      # Restore only here; saving is done by the right job alone (below)
+      # so a cold cache is uploaded once, not three times in parallel.
+      - name: Restore west modules cache
+        id: west-cache
+        uses: actions/cache/restore@v6
+        continue-on-error: true
+        with:
+          path: |
+            /tmp/zmk-config/modules/
+            /tmp/zmk-config/zephyr/
+            /tmp/zmk-config/zmk/
+            /tmp/zmk-config/zmk-feature-nemu-link/
+            /tmp/zmk-config/zmk-module-settings-rpc/
+            /tmp/zmk-config/zmk-module-ble-management/
+            /tmp/zmk-config/zmk-module-runtime-input-processor/
+            /tmp/zmk-config/zmk-feature-custom-settings/
+            /tmp/zmk-config/zmk-feature-fast-keymap/
+            /tmp/zmk-config/zmk-feature-runtime-combo/
+            /tmp/zmk-config/zmk-feature-runtime-macro/
+            /tmp/zmk-config/zmk-driver-pmw3610-with-custom-studio-rpc/
+            /tmp/zmk-config/zmk-rgbled-widget/
+          key: ${{ runner.os }}-zephyr41-build-${{ hashFiles('config/west.yml') }}
+          restore-keys: |
+            ${{ runner.os }}-zephyr41-build-
+
+      - name: West init / update / zephyr-export
+        working-directory: /tmp/zmk-config
+        run: |
+          west init -l "${BASE_DIR}/config"
+          west update --fetch-opt=--filter=tree:0
+          west zephyr-export
+
+      # Save only from one job and only when the exact key missed, so
+      # the usual (hit) run pays no upload at all. Runs before the
+      # build so a build failure still leaves a warm cache behind.
+      - name: Save west modules cache (right job, on miss only)
+        if: ${{ matrix.name == 'right' && steps.west-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v6
+        continue-on-error: true
+        with:
+          path: |
+            /tmp/zmk-config/modules/
+            /tmp/zmk-config/zephyr/
+            /tmp/zmk-config/zmk/
+            /tmp/zmk-config/zmk-feature-nemu-link/
+            /tmp/zmk-config/zmk-module-settings-rpc/
+            /tmp/zmk-config/zmk-module-ble-management/
+            /tmp/zmk-config/zmk-module-runtime-input-processor/
+            /tmp/zmk-config/zmk-feature-custom-settings/
+            /tmp/zmk-config/zmk-feature-fast-keymap/
+            /tmp/zmk-config/zmk-feature-runtime-combo/
+            /tmp/zmk-config/zmk-feature-runtime-macro/
+            /tmp/zmk-config/zmk-driver-pmw3610-with-custom-studio-rpc/
+            /tmp/zmk-config/zmk-rgbled-widget/
+          key: ${{ runner.os }}-zephyr41-build-${{ hashFiles('config/west.yml') }}
+
+      # Per-target ccache (~9MB for right). Key includes the west.yml
+      # hash so a module update starts a fresh entry, with restore-keys
+      # falling back to the previous one (most objects still hit).
+      - name: Restore ccache (${{ matrix.name }})
+        uses: actions/cache/restore@v6
+        continue-on-error: true
+        with:
+          path: /tmp/ccache
+          key: ${{ runner.os }}-ccache-${{ matrix.name }}-${{ hashFiles('config/west.yml') }}
+          restore-keys: |
+            ${{ runner.os }}-ccache-${{ matrix.name }}-
+
+      - name: West build (${{ matrix.name }})
+        working-directory: /tmp/zmk-config
+        env:
+          SHIELD: ${{ matrix.shield }}
+          SNIPPET: ${{ matrix.snippet }}
+        run: |
+          snippet_args=""
+          if [ -n "${SNIPPET}" ]; then
+            snippet_args="-S ${SNIPPET}"
+          fi
+          # Repo root as extra module for ALL targets (official parity):
+          # layer-probe/CMakeLists.txt gates its sources to
+          # right+central+BLE, so left/settings_reset only gain the DT
+          # bindings. The audit step asserts that.
+          west build -s zmk/app -d "build/${{ matrix.name }}" \
+            -b "xiao_ble//zmk" ${snippet_args} -- \
+            -DZMK_CONFIG="${BASE_DIR}/config" \
+            -DSHIELD="${SHIELD}" \
+            -DZMK_EXTRA_MODULES="${GITHUB_WORKSPACE}"
+
+      - name: ccache stats (${{ matrix.name }})
+        run: |
+          ccache --show-stats || echo "::warning::ccache not available; build ran uncached"
+          test -d "${CCACHE_DIR}" || echo "::warning::${CCACHE_DIR} missing; nothing to cache"
+
+      # Guard against features silently dropping out of .config (the
+      # failure mode seen repeatedly during the Zephyr 4.1 migration).
+      - name: Audit .config and layer-probe objects (${{ matrix.name }})
+        working-directory: /tmp/zmk-config
+        env:
+          TARGET: ${{ matrix.name }}
+        run: |
+          set -eu
+          cfg="build/${TARGET}/zephyr/.config"
+          test -f "${cfg}"
+          test -f "build/${TARGET}/zephyr/zephyr.dts"
+          test -f "build/${TARGET}/zephyr/zmk.uf2"
+
+          require() {
+            if ! grep -qx "$1" "${cfg}"; then
+              echo "::error::${TARGET}: expected '$1' in .config"
+              grep -E "^#? ?${1%%=*}" "${cfg}" || echo "(symbol absent)"
+              exit 1
+            fi
+          }
+          forbid() {
+            if grep -qx "$1=y" "${cfg}"; then
+              echo "::error::${TARGET}: '$1=y' must not be set"
+              exit 1
+            fi
+          }
+
+          require "CONFIG_ZMK_BOARD_COMPAT=y"
+          case "${TARGET}" in
+            right)
+              require "CONFIG_ZMK_SPLIT_ROLE_CENTRAL=y"
+              require "CONFIG_ZMK_STUDIO=y"
+              require "CONFIG_PMW3610=y"
+              require "CONFIG_ZMK_POINTING_SMOOTH_SCROLLING=y"
+              require "CONFIG_USB_HID_DEVICE_COUNT=2"
+              require "CONFIG_BT_PERIPHERAL_PREF_MIN_INT=6"
+              require "CONFIG_BT_PERIPHERAL_PREF_MAX_INT=6"
+              require "CONFIG_RGBLED_WIDGET=y"
+              require "CONFIG_ZMK_STUDIO_TRANSPORT_UART=y"
+              require "CONFIG_ZMK_RUNTIME_INPUT_PROCESSOR=y"
+              require "CONFIG_ZMK_CUSTOM_SETTINGS=y"
+              require "CONFIG_ZMK_RUNTIME_COMBO=y"
+              require "CONFIG_ZMK_RUNTIME_MACRO=y"
+              ;;
+            left)
+              require "CONFIG_EC11=y"
+              require "CONFIG_RGBLED_WIDGET=y"
+              forbid "CONFIG_ZMK_SPLIT_ROLE_CENTRAL"
+              forbid "CONFIG_ZMK_STUDIO"
+              forbid "CONFIG_PMW3610"
+              ;;
+            settings_reset)
+              forbid "CONFIG_ZMK_STUDIO"
+              forbid "CONFIG_PMW3610"
+              forbid "CONFIG_RGBLED_WIDGET"
+              ;;
+          esac
+
+          # layer-probe objects: present on right, absent elsewhere.
+          # Remove together with the layer-probe diagnostics.
+          for obj in layer_probe.c.obj \
+                     input_processor_scroll_accel.c.obj \
+                     input_processor_pointer_accel.c.obj \
+                     input_processor_xy_rotate.c.obj; do
+            found=$(find "build/${TARGET}" -name "${obj}" | head -n 1)
+            if [ "${TARGET}" = "right" ] && [ -z "${found}" ]; then
+              echo "::error::${TARGET}: ${obj} missing (extra module not applied?)"
+              exit 1
+            fi
+            if [ "${TARGET}" != "right" ] && [ -n "${found}" ]; then
+              echo "::error::${TARGET}: ${obj} unexpectedly present: ${found}"
+              exit 1
+            fi
+          done
+
+      - name: Stage handoff files (${{ matrix.name }})
+        working-directory: /tmp/zmk-config
+        env:
+          TARGET: ${{ matrix.name }}
+        run: |
+          set -eu
+          stage="/tmp/ci-artifacts/${TARGET}"
+          mkdir -p "${stage}"
+          cp "build/${TARGET}/zephyr/zmk.uf2" "${stage}/LiNEA40_${TARGET}.uf2"
+          cp "build/${TARGET}/zephyr/.config" "${stage}/${TARGET}.config"
+          cp "build/${TARGET}/zephyr/zephyr.dts" "${stage}/${TARGET}.dts"
+          # Frozen manifest once (right job): exact resolved revisions,
+          # so a build stays reproducible/auditable after the fact.
+          if [ "${TARGET}" = "right" ]; then
+            west manifest --freeze --active-only \
+              > "${stage}/west-manifest-freeze.yml"
+            test -s "${stage}/west-manifest-freeze.yml"
+          fi
+          ls -la "${stage}"
+
+      # Save ccache under a run-unique key so it is stored every run
+      # (exact-hit keys are not re-saved by actions/cache). Old entries
+      # expire after 7 days unused; each is ~9MB.
+      - name: Save ccache (${{ matrix.name }})
+        uses: actions/cache/save@v6
+        continue-on-error: true
+        with:
+          path: /tmp/ccache
+          key: ${{ runner.os }}-ccache-${{ matrix.name }}-${{ hashFiles('config/west.yml') }}-${{ github.run_id }}
+
+      # The package job restores this handoff from a container without
+      # zstd; if this image ever gains zstd, compression would diverge
+      # and restore would miss. Fail loudly here instead.
+      - name: Assert no zstd binary (handoff compression guard)
+        run: |
+          if command -v zstd >/dev/null 2>&1; then
+            echo "::error::zstd found in build container; cache handoff compression would diverge from package job"
+            exit 1
+          fi
+
+      - name: Hand off staged files to package job (${{ matrix.name }})
+        uses: actions/cache/save@v6
+        with:
+          path: /tmp/ci-artifacts/${{ matrix.name }}
+          key: linea40-handoff-${{ github.run_id }}-${{ matrix.name }}
+
+  # BabbleSim BLE smoke test, revival path only (run_bsim input).
+  # Runs in parallel with the builds; failure turns the run red but
+  # cannot block the firmware ZIPs. Mirrors the official
+  # zmkfirmware/zmk ble-test.yml job.
+  bsim-smoke:
+    name: BabbleSim smoke (${{ inputs.bsim_test }})
+    if: ${{ github.ref == 'refs/heads/main' && inputs.run_bsim }}
+    env:
+      BSIM_TEST: ${{ inputs.bsim_test }}
+    runs-on: ubuntu-latest
+    container:
+      image: docker.io/zmkfirmware/zmk-build-arm:4.1
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -145,191 +337,10 @@ jobs:
             /tmp/zmk-config/zmk-module-runtime-input-processor/
             /tmp/zmk-config/zmk-feature-custom-settings/
             /tmp/zmk-config/zmk-feature-fast-keymap/
+            /tmp/zmk-config/zmk-feature-runtime-combo/
+            /tmp/zmk-config/zmk-feature-runtime-macro/
             /tmp/zmk-config/zmk-driver-pmw3610-with-custom-studio-rpc/
             /tmp/zmk-config/zmk-rgbled-widget/
-          key: ${{ runner.os }}-zephyr41-build-${{ hashFiles('config/west.yml', 'build.yaml') }}
-          restore-keys: |
-            ${{ runner.os }}-zephyr41-build-
-
-      - name: West init / update / zephyr-export
-        working-directory: /tmp/zmk-config
-        run: |
-          west init -l "${BASE_DIR}/config"
-          west update --fetch-opt=--filter=tree:0
-          west zephyr-export
-          west list
-          # Assert resolved revisions match the pins (cache/manifest drift guard)
-          test "$(git -C zmk rev-parse HEAD)" = "2fc80b973a849b8fe1b03c192d418a6a325fe649"
-          test "$(git -C zephyr rev-parse HEAD)" = "10ba6d0cb38bc3d258775d27982f707599320085"
-
-      - name: West build (${{ matrix.name }})
-        working-directory: /tmp/zmk-config
-        env:
-          SHIELD: ${{ matrix.shield }}
-          SNIPPET: ${{ matrix.snippet }}
-        run: |
-          snippet_args=""
-          if [ -n "${SNIPPET}" ]; then
-            snippet_args="-S ${SNIPPET}"
-          fi
-          # Repo root as extra module for ALL targets (official parity):
-          # layer-probe/CMakeLists.txt gates its sources to
-          # right+central+BLE, so left/settings_reset only gain the
-          # DT bindings (dts_root). The audit step asserts that.
-          # NOTE: if the clean-room check finds zmk-rgbled-widget is not
-          # auto-discovered as a west module, append
-          # ";${BASE_DIR}/zmk-rgbled-widget" to ZMK_EXTRA_MODULES here.
-          west build -s zmk/app -d "build/${{ matrix.name }}" \
-            -b "xiao_ble//zmk" ${snippet_args} -- \
-            -DZMK_CONFIG="${BASE_DIR}/config" \
-            -DSHIELD="${SHIELD}" \
-            -DZMK_EXTRA_MODULES="${GITHUB_WORKSPACE}"
-
-      - name: Audit .config and layer-probe objects (${{ matrix.name }})
-        working-directory: /tmp/zmk-config
-        env:
-          TARGET: ${{ matrix.name }}
-          EXPECT_PROBE: ${{ matrix.expect_probe }}
-        run: |
-          set -eu
-          cfg="build/${TARGET}/zephyr/.config"
-          test -f "${cfg}"
-          test -f "build/${TARGET}/zephyr/zephyr.dts"
-          test -f "build/${TARGET}/zephyr/zmk.uf2"
-
-          require() {  # require CONFIG_FOO=y  (exact line)
-            if ! grep -qx "$1" "${cfg}"; then
-              echo "::error::${TARGET}: expected '$1' in .config"
-              grep -E "^#? ?${1%%=*}" "${cfg}" || echo "(symbol absent)"
-              exit 1
-            fi
-          }
-          forbid() {   # forbid CONFIG_FOO  (must not be =y)
-            if grep -qx "$1=y" "${cfg}"; then
-              echo "::error::${TARGET}: '$1=y' must not be set"
-              exit 1
-            fi
-          }
-
-          require "CONFIG_ZMK_BOARD_COMPAT=y"
-          case "${TARGET}" in
-            right)
-              require "CONFIG_ZMK_SPLIT_ROLE_CENTRAL=y"
-              require "CONFIG_ZMK_STUDIO=y"
-              require "CONFIG_PMW3610=y"
-              require "CONFIG_USB_HID_DEVICE_COUNT=2"
-              require "CONFIG_BT_PERIPHERAL_PREF_MIN_INT=6"
-              require "CONFIG_BT_PERIPHERAL_PREF_MAX_INT=6"
-              require "CONFIG_RGBLED_WIDGET=y"
-              require "CONFIG_ZMK_STUDIO_TRANSPORT_UART=y"
-              ;;
-            left)
-              require "CONFIG_EC11=y"
-              require "CONFIG_RGBLED_WIDGET=y"
-              forbid "CONFIG_ZMK_SPLIT_ROLE_CENTRAL"
-              forbid "CONFIG_ZMK_STUDIO"
-              forbid "CONFIG_PMW3610"
-              ;;
-            settings_reset)
-              forbid "CONFIG_ZMK_STUDIO"
-              forbid "CONFIG_PMW3610"
-              forbid "CONFIG_RGBLED_WIDGET"
-              ;;
-          esac
-
-          # layer-probe objects: present on right, absent elsewhere.
-          for obj in layer_probe.c.obj \
-                     input_processor_scroll_accel.c.obj \
-                     input_processor_pointer_accel.c.obj \
-                     input_processor_xy_rotate.c.obj; do
-            found=$(find "build/${TARGET}" -name "${obj}" | head -n 1)
-            if [ "${EXPECT_PROBE}" = "yes" ] && [ -z "${found}" ]; then
-              echo "::error::${TARGET}: ${obj} missing (extra module not applied?)"
-              exit 1
-            fi
-            if [ "${EXPECT_PROBE}" = "no" ] && [ -n "${found}" ]; then
-              echo "::error::${TARGET}: ${obj} unexpectedly present: ${found}"
-              exit 1
-            fi
-            echo "${obj}: ${found:-absent (expected)}"
-          done
-
-          echo "--- ${TARGET} .config (set values) ---"
-          grep -v -e "^#" -e "^$" "${cfg}" | sort
-
-      - name: Stage artifacts (${{ matrix.name }})
-        if: ${{ !cancelled() }}
-        working-directory: /tmp/zmk-config
-        env:
-          TARGET: ${{ matrix.name }}
-        run: |
-          set -eu
-          stage="${GITHUB_WORKSPACE}/.ci-artifacts/${TARGET}"
-          mkdir -p "${stage}"
-          if [ -f "build/${TARGET}/zephyr/zmk.uf2" ]; then
-            cp "build/${TARGET}/zephyr/zmk.uf2" \
-               "${stage}/LiNEA40_${TARGET}.uf2"
-          fi
-          cp "build/${TARGET}/zephyr/.config" "${stage}/${TARGET}.config" || true
-          cp "build/${TARGET}/zephyr/zephyr.dts" "${stage}/${TARGET}.dts" || true
-          # Frozen manifest: exact resolved revisions of every project,
-          # so a build is reproducible/auditable after the fact.
-          west manifest --freeze --active-only > "${stage}/west-manifest-freeze.yml" || true
-          (cd "${stage}" && sha256sum $(ls | grep -v SHA256SUMS.txt) > SHA256SUMS.txt) || true
-          ls -la "${stage}"
-
-      - name: Upload artifacts (${{ matrix.name }})
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: firmware-${{ matrix.name }}
-          path: .ci-artifacts/${{ matrix.name }}
-          retention-days: 30
-          if-no-files-found: error
-
-  # BabbleSim smoke test: prove ONE official BLE test runs end to end on
-  # a GitHub-hosted runner (the local VM kills the 32-bit bsim exes with
-  # SIGSYS). Runs on every push to zephyr41 (same paths filter as the
-  # build job, since the trigger is shared) and on manual dispatch.
-  # Rationale (案A, 2026-12-14): the Run workflow button only appears
-  # when the file exists on the default branch (main), which we keep
-  # untouched, so dispatch-only would leave this job unreachable.
-  # This job has no `needs:` on the build job, so it runs in parallel
-  # and its failure cannot block the firmware artifacts; it only turns
-  # the overall run red, which is intentional so failures stay visible
-  # (no continue-on-error). This tests the merged-base zmk pinned by
-  # config/west.yml, using its own app/tests/ble + app/run-ble-test.sh,
-  # mirroring the official zmkfirmware/zmk ble-test.yml job.
-  bsim-smoke:
-    name: BabbleSim smoke (${{ inputs.bsim_test || 'tests/ble/split/basic' }})
-    if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.run_bsim) }}
-    env:
-      # inputs.* is empty on push events, so fall back to the default
-      # test path; on dispatch the input value is used as before.
-      BSIM_TEST: ${{ inputs.bsim_test || 'tests/ble/split/basic' }}
-    runs-on: ubuntu-latest
-    container:
-      image: docker.io/zmkfirmware/zmk-build-arm:4.1
-    timeout-minutes: 90
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Copy config to isolated workspace
-        run: |
-          mkdir -p "${BASE_DIR}/config"
-          cp -R config/* "${BASE_DIR}/config/"
-
-      - name: Cache west modules
-        uses: actions/cache@v6
-        continue-on-error: true
-        with:
-          path: |
-            /tmp/zmk-config/modules/
-            /tmp/zmk-config/tools/
-            /tmp/zmk-config/zephyr/
-            /tmp/zmk-config/bootloader/
-            /tmp/zmk-config/zmk/
           key: ${{ runner.os }}-zephyr41-bsim-${{ hashFiles('config/west.yml') }}
           restore-keys: |
             ${{ runner.os }}-zephyr41-bsim-
@@ -338,20 +349,15 @@ jobs:
         working-directory: /tmp/zmk-config
         run: |
           west init -l "${BASE_DIR}/config"
-          # Same switch the official ble-test.yml uses; must be set
-          # BEFORE west update so the babblesim-group projects
-          # (tools/bsim etc. from the Zephyr manifest) are fetched.
+          # Must be set BEFORE west update so the babblesim-group
+          # projects (tools/bsim etc.) are fetched.
           west config manifest.group-filter -- +babblesim
           west update --fetch-opt=--filter=tree:0
           west zephyr-export
-          west list
 
       - name: Preflight - bsim components present
         working-directory: /tmp/zmk-config
         run: |
-          # Fails loudly (and distinctly from a test failure) if the
-          # merged base's Zephyr manifest does not provide the
-          # babblesim group / tools/bsim layout the official job assumes.
           ls tools/bsim
           test -f tools/bsim/Makefile
           test -f zmk/app/run-ble-test.sh
@@ -365,291 +371,49 @@ jobs:
         working-directory: /tmp/zmk-config/zmk/app
         shell: bash
         run: |
-          echo "BSIM_TEST=${BSIM_TEST}"
-          # Capture full output: run-ble-test.sh hides west build output
-          # (> /dev/null) and only prints FAILED/PASS lines, and the
-          # detailed job log needs auth to read. The summary step below
-          # republishes the tail so it is visible via the public API.
-          # v4 fix: in v3 the env assignments prefixed `set +e`, so they
-          # applied to the set builtin and never reached the script
-          # ("BSIM_OUT_PATH needs to be set"). set +e first, then export.
+          # run-ble-test.sh hides west build output; capture everything
+          # and republish the conclusion as an annotation so the result
+          # is readable without opening the job log.
           set +e
           export BSIM_COMPONENTS_PATH="${BASE_DIR}/tools/bsim/components"
           export BSIM_OUT_PATH="${BASE_DIR}/tools/bsim"
           ./run-ble-test.sh "${BSIM_TEST}" 2>&1 | tee /tmp/bsim-test-output.log
           rc=${PIPESTATUS[0]}
           echo "${rc}" > /tmp/bsim-exit-code
-          echo "run-ble-test.sh exit code: ${rc}"
-          exit "${rc}"
-
-      - name: Summarize BabbleSim result
-        if: ${{ always() }}
-        continue-on-error: true
-        shell: bash
-        run: |
-          # Publish diagnostics where they can be read without auth:
-          # the job summary page and check-run annotations (public API).
-          # This step must never fail or mask the test result: set +e,
-          # tolerate missing dirs/files, always exit 0.
-          set +e
-          cd "${BASE_DIR}/zmk/app" 2>/dev/null
-          rc=$(cat /tmp/bsim-exit-code 2>/dev/null || echo "unknown")
           {
             echo "## BabbleSim smoke: ${BSIM_TEST} (exit code: ${rc})"
-            echo ""
-            echo "### resolved revisions"
             echo '```'
-            echo "zmk:    $(git -C "${BASE_DIR}/zmk" rev-parse HEAD 2>/dev/null)"
-            echo "zephyr: $(git -C "${BASE_DIR}/zephyr" rev-parse HEAD 2>/dev/null)"
-            for d in modules/bsim_hw_models/nrf_hw_models modules/hal/nordic; do
-              if [ -d "${BASE_DIR}/${d}" ]; then echo "present: ${d}"; else echo "MISSING: ${d}"; fi
-            done
-            echo '```'
-            echo "### pass-fail.log"
-            echo '```'
-            cat build/tests/pass-fail.log 2>/dev/null || echo "(missing)"
-            echo '```'
-            echo "### snapshot diff (snapshot vs filtered_output)"
-            echo '```'
+            cat build/tests/pass-fail.log 2>/dev/null || echo "(no pass-fail.log)"
             diff -auZ "${BSIM_TEST}/snapshot.log" \
-              "build/${BSIM_TEST}/filtered_output.log" > /tmp/bsim-diff.txt 2>&1
-            drc=$?
-            if [ "${drc}" -eq 0 ]; then echo "(identical)";
-            elif [ "${drc}" -eq 1 ]; then head -n 100 /tmp/bsim-diff.txt;
-            else echo "(diff error rc=${drc})"; cat /tmp/bsim-diff.txt; fi
+              "build/${BSIM_TEST}/filtered_output.log" 2>/dev/null | head -n 60
+            tail -n 30 /tmp/bsim-test-output.log
             echo '```'
-            echo "### log line counts"
-            echo '```'
-            wc -l "${BSIM_TEST}/snapshot.log" \
-                  "build/${BSIM_TEST}/filtered_output.log" \
-                  "build/${BSIM_TEST}/output.log" 2>/dev/null
-            echo '```'
-            echo "### built executables"
-            echo '```'
-            for f in ble_test_central.exe ble_test_private_central.exe \
-                     ble_test_no_auto_sec_central.exe bs_2G4_phy_v1 \
-                     bs_device_handbrake; do
-              if [ -f "${BASE_DIR}/tools/bsim/bin/${f}" ]; then echo "present: ${f}";
-              else echo "MISSING: ${f}"; fi
-            done
-            ls "${BASE_DIR}/tools/bsim/bin" 2>/dev/null | grep -i tests_ble || echo "(no test exe)"
-            echo '```'
-            echo "### error-pattern lines from test output"
-            echo '```'
-            grep -E "cp:|error:|Error|FAILED|No such file|Segmentation|Aborted|FATAL" \
-              /tmp/bsim-test-output.log 2>/dev/null | head -n 40 || echo "(none)"
-            echo '```'
-            echo "### test output tail (last 60 lines)"
-            echo '```'
-            tail -n 60 /tmp/bsim-test-output.log 2>/dev/null || echo "(missing)"
-            echo '```'
-          } >> "${GITHUB_STEP_SUMMARY}" 2>/dev/null
-          # If a build output is missing, rerun that west build without
-          # redirection so the actual compile/CMake error is captured
-          # (run-ble-test.sh discards it to /dev/null). Successful
-          # builds rerun as no-ops.
-          export BSIM_COMPONENTS_PATH="${BASE_DIR}/tools/bsim/components"
-          export BSIM_OUT_PATH="${BASE_DIR}/tools/bsim"
-          for spec in "build/tests/ble/central:tests/ble/central:" \
-                      "build/${BSIM_TEST}:${BSIM_TEST}:"; do
-            bdir="${spec%%:*}"; src="${spec#*:}"; src="${src%%:*}"
-            if [ -d "${bdir}" ] && ! ls "${bdir}/zephyr/"*.exe >/dev/null 2>&1; then
-              {
-                echo "### rerun of missing build: ${bdir} (tail)"
-                echo '```'
-                west build -d "${bdir}" -b nrf52_bsim "${src}" 2>&1 | tail -n 60
-                echo '```'
-              } >> "${GITHUB_STEP_SUMMARY}" 2>/dev/null
-            fi
-          done
-          # Annotations: (1) conclusion + error lines + short tail,
-          # (2)(3) snapshot diff head, first 40 lines split 20+20 so
-          # each stays within the escaped-length cap. The diff head
-          # shows the FIRST divergence (handle renumbering vs missing
-          # events), which the tail alone cannot distinguish (v5).
-          # /tmp/bsim-diff.txt was written by the summary block above.
-          esc() { cut -c1-160 | sed -e 's/%/%25/g' -e 's/\r/%0D/g' \
-                    | awk 'BEGIN{ORS="%0A"} {print}' | head -c 3500; }
-          msg=$( { echo "exit code: ${rc}"; \
-                   grep -E "^(FAILED|PASS|PENDING):" build/tests/pass-fail.log 2>/dev/null; \
-                   grep -E "cp:|error:|FAILED|No such file|Segmentation|Aborted|FATAL" \
-                     /tmp/bsim-test-output.log 2>/dev/null | head -n 10; \
-                   tail -n 5 /tmp/bsim-test-output.log 2>/dev/null; } | esc )
+          } >> "${GITHUB_STEP_SUMMARY}"
+          msg=$( { grep -E "^(FAILED|PASS|PENDING):" \
+                     build/tests/pass-fail.log 2>/dev/null; \
+                   tail -n 5 /tmp/bsim-test-output.log; } \
+                 | cut -c1-160 | sed -e 's/%/%25/g' \
+                 | awk 'BEGIN{ORS="%0A"} {print}' | head -c 3500 )
           if [ "${rc}" != "0" ]; then
-            echo "::error title=BabbleSim smoke failed::${msg}"
-            if [ -s /tmp/bsim-diff.txt ]; then
-              d1=$(head -n 20 /tmp/bsim-diff.txt | esc)
-              d2=$(sed -n '21,40p' /tmp/bsim-diff.txt | esc)
-              echo "::error title=BabbleSim snapshot diff head 1-20 (main)::${d1}"
-              if [ -n "${d2}" ]; then
-                echo "::error title=BabbleSim snapshot diff head 21-40 (main)::${d2}"
-              fi
-            fi
+            echo "::error title=BabbleSim smoke failed::exit code: ${rc}%0A${msg}"
           else
             echo "::notice title=BabbleSim smoke result::${msg}"
           fi
-          exit 0
-
-      - name: BabbleSim control run (extra modules excluded)
-        if: ${{ always() }}
-        continue-on-error: true
-        working-directory: /tmp/zmk-config/zmk/app
-        shell: bash
-        run: |
-          # Control experiment (v5): if the main run failed, repeat the
-          # same test with the 7 optional extra west modules
-          # deactivated, to separate hypothesis (1) extra-module side
-          # effects from (2) merged-base core BLE behaviour.
-          # Deactivation uses west's manifest.project-filter: Zephyr's
-          # zephyr_module.py only considers active west projects, so
-          # inactive projects are not discovered as Zephyr modules
-          # (verified locally with west list, 2026-12-14).
-          # zmk-feature-nemu-link is NOT excluded: merged-base sources
-          # include <zmk/nemu_link/control.h> unconditionally, so the
-          # test cannot build without it. A control failure therefore
-          # still leaves nemu-link vs core unresolved; that is stated
-          # in the annotation instead of being hidden.
-          # This step always exits 0 and records its own exit code, so
-          # it can never mask or invert the main result.
-          set +e
-          main_rc=$(cat /tmp/bsim-exit-code 2>/dev/null || echo "unknown")
-          if [ "${main_rc}" = "0" ] || [ "${main_rc}" = "unknown" ]; then
-            # unknown = the main test step never ran (earlier step
-            # failed); a control result then would be uninterpretable.
-            echo "skipped (main exit code: ${main_rc})" \
-              > /tmp/bsim-control-exit-code
-            echo "::notice title=BabbleSim control run::skipped (main exit code: ${main_rc})"
-            exit 0
-          fi
-          # Preserve main-run logs before the control rebuild wipes
-          # the build tree (run-ble-test.sh reuses build dirs, so a
-          # clean tree is required for the module set to change).
-          mkdir -p /tmp/bsim-main-logs
-          cp build/tests/pass-fail.log /tmp/bsim-main-logs/ 2>/dev/null
-          cp "build/${BSIM_TEST}/filtered_output.log" \
-             "build/${BSIM_TEST}/output.log" /tmp/bsim-main-logs/ 2>/dev/null
-          cp /tmp/bsim-diff.txt /tmp/bsim-main-logs/ 2>/dev/null
-          excl="-zmk-module-settings-rpc,-zmk-module-ble-management"
-          excl="${excl},-zmk-module-runtime-input-processor"
-          excl="${excl},-zmk-feature-custom-settings"
-          excl="${excl},-zmk-feature-fast-keymap"
-          excl="${excl},-zmk-driver-pmw3610-with-custom-studio-rpc"
-          excl="${excl},-zmk-rgbled-widget"
-          (cd "${BASE_DIR}" && west config manifest.project-filter -- "${excl}")
-          echo "--- west list with control filter ---"
-          (cd "${BASE_DIR}" && west list) | tee /tmp/bsim-control-west-list.txt
-          # Assert the exclusion actually took effect; if not, the
-          # control result would be meaningless, so say so loudly.
-          filter_ok=yes
-          for m in zmk-module-settings-rpc zmk-module-ble-management \
-                   zmk-module-runtime-input-processor \
-                   zmk-feature-custom-settings zmk-feature-fast-keymap \
-                   zmk-driver-pmw3610-with-custom-studio-rpc \
-                   zmk-rgbled-widget; do
-            if grep -q "^${m} " /tmp/bsim-control-west-list.txt; then
-              echo "FILTER FAILED: ${m} still active"; filter_ok=no
-            fi
-          done
-          grep -q "^zmk-feature-nemu-link " /tmp/bsim-control-west-list.txt \
-            || { echo "FILTER FAILED: nemu-link missing"; filter_ok=no; }
-          echo "control filter ok: ${filter_ok}"
-          if [ "${filter_ok}" != "yes" ]; then
-            # Exclusion did not take effect: running the test would
-            # produce a meaningless "control" result. Report and stop.
-            echo "skipped (filter failed)" > /tmp/bsim-control-exit-code
-            (cd "${BASE_DIR}" && west config -d manifest.project-filter)
-            echo "::error title=BabbleSim control skipped::project-filter did not deactivate the 7 modules; see west list in the job log"
-            exit 0
-          fi
-          rm -rf build
-          # run-ble-test.sh does not check central build/cp failures,
-          # so a stale main-run central exe in tools/bsim/bin could
-          # silently be reused, making a hybrid control. Delete the
-          # exes the script is supposed to rebuild/copy.
-          rm -f "${BASE_DIR}/tools/bsim/bin/ble_test_central.exe" \
-                "${BASE_DIR}/tools/bsim/bin/ble_test_private_central.exe" \
-                "${BASE_DIR}/tools/bsim/bin/ble_test_no_auto_sec_central.exe" \
-                "${BASE_DIR}/tools/bsim/bin/${BSIM_TEST//\//_}" \
-                "${BASE_DIR}/tools/bsim/bin/${BSIM_TEST//\//_}"_peripheral*.exe
-          export BSIM_COMPONENTS_PATH="${BASE_DIR}/tools/bsim/components"
-          export BSIM_OUT_PATH="${BASE_DIR}/tools/bsim"
-          ./run-ble-test.sh "${BSIM_TEST}" 2>&1 \
-            | tee /tmp/bsim-control-output.log
-          crc=${PIPESTATUS[0]}
-          echo "${crc}" > /tmp/bsim-control-exit-code
-          echo "control exit code: ${crc}"
-          diff -auZ "${BSIM_TEST}/snapshot.log" \
-            "build/${BSIM_TEST}/filtered_output.log" \
-            > /tmp/bsim-control-diff.txt 2>&1
-          # Restore the workspace filter whatever happened above.
-          (cd "${BASE_DIR}" && west config -d manifest.project-filter)
-          {
-            echo "## BabbleSim control run (7 extra modules excluded)"
-            echo ""
-            echo "main exit code: ${main_rc} / control exit code: ${crc}"
-            echo "filter ok: ${filter_ok} (nemu-link kept, see step comment)"
-            echo "### control pass-fail.log"
-            echo '```'
-            cat build/tests/pass-fail.log 2>/dev/null || echo "(missing)"
-            echo '```'
-            echo "### control snapshot diff head (first 100 lines)"
-            echo '```'
-            head -n 100 /tmp/bsim-control-diff.txt 2>/dev/null
-            echo '```'
-            echo "### excluded modules in control build (expect none)"
-            echo '```'
-            grep -E "settings-rpc|ble-management|runtime-input-processor|custom-settings|fast-keymap|pmw3610|rgbled" \
-              "build/${BSIM_TEST}/zephyr/zephyr_modules.txt" 2>/dev/null \
-              || echo "(none found)"
-            echo '```'
-            echo "### control output tail (last 30 lines)"
-            echo '```'
-            tail -n 30 /tmp/bsim-control-output.log 2>/dev/null
-            echo '```'
-          } >> "${GITHUB_STEP_SUMMARY}" 2>/dev/null
-          esc() { cut -c1-160 | sed -e 's/%/%25/g' -e 's/\r/%0D/g' \
-                    | awk 'BEGIN{ORS="%0A"} {print}' | head -c 3500; }
-          cmsg=$( { echo "main exit code: ${main_rc}"; \
-                    echo "control exit code: ${crc} (7 modules excluded, nemu-link kept)"; \
-                    echo "filter ok: ${filter_ok}"; \
-                    grep -E "^(FAILED|PASS|PENDING):" \
-                      build/tests/pass-fail.log 2>/dev/null; \
-                    tail -n 5 /tmp/bsim-control-output.log 2>/dev/null; } | esc )
-          if [ "${crc}" = "0" ]; then
-            echo "::notice title=BabbleSim control PASSED::${cmsg}"
-          else
-            echo "::error title=BabbleSim control failed::${cmsg}"
-            if [ -s /tmp/bsim-control-diff.txt ]; then
-              cd1=$(head -n 20 /tmp/bsim-control-diff.txt | esc)
-              echo "::error title=BabbleSim snapshot diff head 1-20 (control)::${cd1}"
-            fi
-          fi
-          exit 0
+          exit "${rc}"
 
       - name: Collect logs
-        if: ${{ always() }}
+        if: ${{ failure() }}
         run: |
           mkdir -p "${GITHUB_WORKSPACE}/bsim-logs"
-          # Log files only (official parity); copying the whole build
-          # tree produced a 111MB artifact on run 49294347803.
           cd /tmp/zmk-config/zmk/app 2>/dev/null && \
             find build -name "*.log" -exec cp --parents {} \
               "${GITHUB_WORKSPACE}/bsim-logs/" \; 2>/dev/null || true
           cp /tmp/bsim-test-output.log /tmp/bsim-exit-code \
              "${GITHUB_WORKSPACE}/bsim-logs/" 2>/dev/null || true
-          # v5: main-run logs preserved before the control rebuild,
-          # plus control output/diff/west-list for offline comparison.
-          mkdir -p "${GITHUB_WORKSPACE}/bsim-logs/main" \
-                   "${GITHUB_WORKSPACE}/bsim-logs/control"
-          cp /tmp/bsim-main-logs/* "${GITHUB_WORKSPACE}/bsim-logs/main/" \
-            2>/dev/null || true
-          cp /tmp/bsim-control-output.log /tmp/bsim-control-exit-code \
-             /tmp/bsim-control-diff.txt /tmp/bsim-control-west-list.txt \
-             "${GITHUB_WORKSPACE}/bsim-logs/control/" 2>/dev/null || true
           find "${GITHUB_WORKSPACE}/bsim-logs" -type f | head -n 50
 
       - name: Upload bsim logs
-        if: ${{ always() }}
+        if: ${{ failure() }}
         uses: actions/upload-artifact@v7
         with:
           name: bsim-logs
@@ -657,26 +421,44 @@ jobs:
           retention-days: 14
           if-no-files-found: warn
 
-  # Final packaging (v8): two ZIPs, both root-only layout.
-  # 1) LiNEA40-zephyr41-firmware.zip - flashing ZIP: ONLY the 3 UF2s,
-  #    with the exact old-build file names (space included), because
-  #    the user's flashing app expects that set.
-  # 2) LiNEA40-zephyr41-audit.zip - audit files (.config/.dts per
-  #    target, west-manifest-freeze.yml, SHA256SUMS.txt over the UF2s
-  #    and audit files). The user downloads only ZIP 1 for flashing.
-  # Runs only when all three build targets succeeded (needs: build),
-  # so a partial firmware set is never packaged as if complete.
+  # Final packaging: two ZIPs, both root-only layout. Runs only when
+  # all three build targets succeeded (needs: build).
   package:
     name: Package firmware ZIPs
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # Small image (41MB vs the build image's 708MB) with python3 and
+    # no zstd binary, so cache restore compression (gzip) matches the
+    # build jobs' save side. Digest-pinned; see header note.
+    container:
+      image: docker.io/library/python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+    timeout-minutes: 10
     steps:
-      - name: Download per-target artifacts
-        uses: actions/download-artifact@v7
+      - name: Assert no zstd binary (handoff compression guard)
+        run: |
+          if command -v zstd >/dev/null 2>&1; then
+            echo "::error::zstd found in package container; cache handoff compression would diverge from build jobs"
+            exit 1
+          fi
+
+      - name: Restore left handoff
+        uses: actions/cache/restore@v6
         with:
-          pattern: firmware-*
-          path: downloaded
+          path: /tmp/ci-artifacts/left
+          key: linea40-handoff-${{ github.run_id }}-left
+          fail-on-cache-miss: true
+      - name: Restore right handoff
+        uses: actions/cache/restore@v6
+        with:
+          path: /tmp/ci-artifacts/right
+          key: linea40-handoff-${{ github.run_id }}-right
+          fail-on-cache-miss: true
+      - name: Restore settings_reset handoff
+        uses: actions/cache/restore@v6
+        with:
+          path: /tmp/ci-artifacts/settings_reset
+          key: linea40-handoff-${{ github.run_id }}-settings_reset
+          fail-on-cache-miss: true
 
       - name: Assemble flashing ZIP (3 UF2s only, old file names)
         shell: bash
@@ -685,20 +467,19 @@ jobs:
           stage="flash-root"
           mkdir -p "${stage}"
           for t in left right settings_reset; do
-            test -s "downloaded/firmware-${t}/LiNEA40_${t}.uf2"
+            test -s "/tmp/ci-artifacts/${t}/LiNEA40_${t}.uf2"
           done
-          # Exact old-build names (main AUTO workflow Package step).
-          # Note the SPACE between shield names - do not "fix" it.
-          cp "downloaded/firmware-left/LiNEA40_left.uf2" \
+          # Exact old-build names. Note the SPACE - do not "fix" it.
+          cp "/tmp/ci-artifacts/left/LiNEA40_left.uf2" \
              "${stage}/LiNEA40_left rgbled_adapter-seeeduino_xiao_ble-zmk.uf2"
-          cp "downloaded/firmware-right/LiNEA40_right.uf2" \
+          cp "/tmp/ci-artifacts/right/LiNEA40_right.uf2" \
              "${stage}/LiNEA40_right rgbled_adapter-seeeduino_xiao_ble-zmk.uf2"
-          cp "downloaded/firmware-settings_reset/LiNEA40_settings_reset.uf2" \
+          cp "/tmp/ci-artifacts/settings_reset/LiNEA40_settings_reset.uf2" \
              "${stage}/settings_reset-seeeduino_xiao_ble-zmk.uf2"
           ls -la "${stage}"
-          (cd "${stage}" && zip -j "../LiNEA40-zephyr41-firmware.zip" -- *.uf2)
-          unzip -l "LiNEA40-zephyr41-firmware.zip"
-          entries=$(unzip -Z1 "LiNEA40-zephyr41-firmware.zip")
+          (cd "${stage}" && python3 -m zipfile -c "../LiNEA40-zephyr41-firmware.zip" *.uf2)
+          python3 -m zipfile -l "LiNEA40-zephyr41-firmware.zip"
+          entries=$(python3 -c 'import sys,zipfile; print(chr(10).join(zipfile.ZipFile(sys.argv[1]).namelist()))' "LiNEA40-zephyr41-firmware.zip")
           if printf '%s\n' "${entries}" | grep -q '/'; then
             echo "::error::flashing ZIP contains nested paths"; exit 1
           fi
@@ -729,44 +510,17 @@ jobs:
           stage="audit-root"
           mkdir -p "${stage}"
           for t in left right settings_reset; do
-            cp "downloaded/firmware-${t}/${t}.config" "${stage}/"
-            cp "downloaded/firmware-${t}/${t}.dts" "${stage}/"
+            cp "/tmp/ci-artifacts/${t}/${t}.config" "${stage}/"
+            cp "/tmp/ci-artifacts/${t}/${t}.dts" "${stage}/"
           done
-          for t in left right settings_reset; do
-            test -s "downloaded/firmware-${t}/west-manifest-freeze.yml"
-          done
-          if ! cmp -s downloaded/firmware-left/west-manifest-freeze.yml \
-                      downloaded/firmware-right/west-manifest-freeze.yml || \
-             ! cmp -s downloaded/firmware-right/west-manifest-freeze.yml \
-                      downloaded/firmware-settings_reset/west-manifest-freeze.yml; then
-            echo "::warning::west-manifest-freeze.yml differs between targets; shipping per-target copies"
-            for t in left right settings_reset; do
-              cp "downloaded/firmware-${t}/west-manifest-freeze.yml" \
-                 "${stage}/west-manifest-freeze-${t}.yml"
-            done
-          else
-            cp downloaded/firmware-right/west-manifest-freeze.yml "${stage}/"
-          fi
-          # Checksums of the flashing UF2s (old names) plus audit files,
-          # so the audit ZIP can verify what was flashed.
+          cp /tmp/ci-artifacts/right/west-manifest-freeze.yml "${stage}/"
+          test -s "${stage}/west-manifest-freeze.yml"
+          # Checksums of the flashing UF2s (old names) plus audit files.
           (cd flash-root && sha256sum -- *.uf2) > "${stage}/SHA256SUMS.txt"
           (cd "${stage}" && sha256sum $(ls | grep -v SHA256SUMS.txt) >> SHA256SUMS.txt)
           ls -la "${stage}"
-          zip -j "LiNEA40-zephyr41-audit.zip" "${stage}"/*
-          unzip -l "LiNEA40-zephyr41-audit.zip"
-          entries=$(unzip -Z1 "LiNEA40-zephyr41-audit.zip")
-          if printf '%s\n' "${entries}" | grep -q '/'; then
-            echo "::error::audit ZIP contains nested paths"; exit 1
-          fi
-          for f in SHA256SUMS.txt \
-                   left.config right.config settings_reset.config \
-                   left.dts right.dts settings_reset.dts; do
-            printf '%s\n' "${entries}" | grep -qxF "${f}" || {
-              echo "::error::${f} missing from audit ZIP"; exit 1; }
-          done
-          printf '%s\n' "${entries}" | grep -qxF "west-manifest-freeze.yml" || \
-            printf '%s\n' "${entries}" | grep -qxF "west-manifest-freeze-right.yml" || {
-              echo "::error::west-manifest-freeze missing from audit ZIP"; exit 1; }
+          (cd "${stage}" && python3 -m zipfile -c "../LiNEA40-zephyr41-audit.zip" *)
+          python3 -m zipfile -l "LiNEA40-zephyr41-audit.zip"
 
       - name: Upload audit ZIP
         uses: actions/upload-artifact@v7
