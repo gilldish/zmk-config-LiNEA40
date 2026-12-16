@@ -19,8 +19,37 @@
     trackball_listener {
         compatible = "zmk,input-listener";
         device = <&trackball>;
-        input-processors = <&zip_temp_layer L_MOUSE 10000>;
+        // Base chain: keep MOUSE layer alive, then pointer acceleration
+        // (old driver MOVE-mode curve), then mounting-angle rotation
+        // (old input-listener patch). Order matches the old pipeline:
+        // driver accel first, rotation last. The runtime processor sits
+        // last so DYA Studio scale/rotation trims apply to the final
+        // output without moving the acceleration curve's operating
+        // point; its defaults (scale 1/1, rotation 0, temp-layer off)
+        // are the identity, so behaviour is unchanged until edited in
+        // Studio. Without a zmk,input-processor-runtime node, DYA
+        // Studio's processor list is empty ("no processors found").
+        // Label is the settings storage key and must stay <= 7 chars.
+        // Note: snipe/scroller overrides replace this chain, so Studio
+        // trims do not apply in those modes.
+        input-processors = <&zip_temp_layer L_MOUSE 10000>,
+                           <&zip_pointer_accel>,
+                           <&zip_trackball_rotate>,
+                           <&zip_runtime_mouse>;
 
+    };
+
+    zip_runtime_mouse: zip_runtime_mouse {
+        compatible = "zmk,input-processor-runtime";
+        processor-label = "mouse";
+        type = <INPUT_EV_REL>;
+        x-codes = <INPUT_REL_X>;
+        y-codes = <INPUT_REL_Y>;
+        scale-multiplier = <1>;
+        scale-divisor = <1>;
+        rotation-degrees = <0>;
+        track-remainders;
+        #input-processor-cells = <0>;
     };
 };
 
@@ -56,14 +85,18 @@
 
     trackball: trackball@0 {
         status = "okay";
-        compatible = "pixart,pmw3610";
+        compatible = "cormoran,pmw3610";
         reg = <0>;
         spi-max-frequency = <2000000>;
         irq-gpios = <&xiao_d 6 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>; //MOT-D6
+        cpi = <600>; // old CPI=700 was effectively 600 (700/200=3 steps)
+        evt-type = <INPUT_EV_REL>;
+        x-input-code = <INPUT_REL_X>;
+        y-input-code = <INPUT_REL_Y>;
+        // NOTE(phase3): cormoran driver has no snipe/scroll/accel;
+        // snipe is the keymap snipe override (scaler 2/3), acceleration
+        // and rotation are input processors in the listener chains.
         // Automatic mouse layer is managed by zip_temp_layer above.
-        snipe-layers = <L_MARK L_MOUSE_SLOW>;
-        // scroll-layers = <L_NUMBER_SCROLL L_TRACKBALL_SCROLL>;
-        // Example: scroll-layers = <L_BROWSING L_NUMBER_SCROLL L_WIRELESS>;
     };
 };
 

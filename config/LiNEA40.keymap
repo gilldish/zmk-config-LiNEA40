@@ -61,6 +61,38 @@
             center-x100 = <125>;
         };
 
+        // Pointer acceleration reproducing the old PMW3610 driver-fork
+        // curve (MOVE only): low 0.50x / max 1.20x / boost +0.35,
+        // Hill s=v^2/(v^2+c^2), speed center 1.00 counts/ms,
+        // boost center 4.00 counts/ms. See layer-probe/pointer_accel_logic.h.
+        zip_pointer_accel: zip_pointer_accel {
+            compatible = "zmk,input-processor-pointer-accel";
+            #input-processor-cells = <0>;
+            type = <INPUT_EV_REL>;
+            track-remainders;
+            low-gain-x100 = <50>;
+            max-gain-x100 = <120>;
+            center-x100 = <100>;
+            boost-x100 = <35>;
+            boost-center-x100 = <400>;
+        };
+
+        // Trackball mounting-angle rotation, coefficients verbatim from
+        // the old trackball-20cw patch on main (effectively 10 degrees; see
+        // layer-probe/xy_rotate_logic.h). Separate instances per chain
+        // so base/snipe state does not mix.
+        zip_trackball_rotate: zip_trackball_rotate {
+            compatible = "zmk,input-processor-xy-rotate";
+            #input-processor-cells = <0>;
+            type = <INPUT_EV_REL>;
+        };
+
+        zip_trackball_rotate_snipe: zip_trackball_rotate_snipe {
+            compatible = "zmk,input-processor-xy-rotate";
+            #input-processor-cells = <0>;
+            type = <INPUT_EV_REL>;
+        };
+
         zip_wheel_accel: zip_wheel_accel {
             compatible = "zmk,input-processor-scroll-accel";
             #input-processor-cells = <0>;
@@ -101,6 +133,41 @@
             <&zip_scroll_accel>,
             <&zip_xy_to_scroll_mapper>,
             <&zip_wheel_scaler 12 20>;
+    };
+
+    // Snipe (MARK=11 / MOUSE_SLOW=15): the old driver dropped CPI
+    // 600 -> 400 on these layers with no acceleration. Reproduced as
+    // scaler 2/3 (effective CPI 400) + rotation, no pointer accel.
+    // zip_temp_layer is included so ball movement keeps MOUSE(8)
+    // alive exactly as it did when snipe lived in the driver and the
+    // base chain ran; overrides replace the base chain entirely.
+    // Priority: after number_block(12) and scroller(14), so those
+    // still win when combined with 11/15, as before. One known
+    // approximation: 14+15 together scrolls at CPI600 speed now
+    // (old: highest layer 15 made the driver snipe first).
+    snipe {
+        layers = <11 15>;
+        input-processors =
+            <&zip_temp_layer 8 10000>,
+            <&zip_xy_scaler 2 3>,
+            <&zip_trackball_rotate_snipe>;
+    };
+
+    // Right-Shift guard (layer 22, held by &rshift_mt): same chain as
+    // the base listener but without zip_temp_layer, so touching the
+    // trackball while right Shift is held (e.g. Shift+< / Shift+> for
+    // YouTube speed) does not switch to MOUSE(8). Cursor movement
+    // itself is unchanged. Listed after number_block/scroller/snipe
+    // so those modes keep their existing behaviour while Shift is
+    // held. Layer 22 is all-&trans, so key bindings are unaffected.
+    // zip_runtime_mouse is omitted: it is defined in the right-half
+    // overlay only, and this keymap is shared with the left half
+    // (Studio scale/rotation trims simply do not apply while right
+    // Shift is held; their defaults are the identity anyway).
+    rshift_guard {
+        layers = <22>;
+        input-processors = <&zip_pointer_accel>,
+                           <&zip_trackball_rotate>;
     };
 };
 
@@ -348,6 +415,20 @@
             tapping-term-ms = <200>;
         };
 
+        // Right Shift (V key): like &mt RIGHT_SHIFT V, but the hold
+        // side also holds guard layer 22 so the trackball listener
+        // skips zip_temp_layer (see rshift_guard above). Flavor and
+        // tapping term match &mt (balanced, default term).
+        rshift_mt: rshift_mt {
+            compatible = "zmk,behavior-hold-tap";
+            label = "RSHIFT_MT";
+            #binding-cells = <2>;
+            bindings = <&rshift_hold>, <&kp>;
+
+            flavor = "balanced";
+            tapping-term-ms = <200>;
+        };
+
         // Keep only left-click available briefly after leaving MOUSE.
 
         sl_mouse: sticky_layer_for_mouse {
@@ -572,6 +653,22 @@
                 <&layer_off 16 &layer_off 15 &layer_off 14 &layer_off 12>,
                 <&layer_off 11 &layer_off 9 &layer_off 8 &layer_off 6 &layer_off 4>,
                 <&macro_param_1to1 &layer_on 0>;
+        };
+
+        // Hold the given modifier (RIGHT_SHIFT) together with guard
+        // layer 22 until release. Used as the hold side of
+        // &rshift_mt (V key).
+
+        rshift_hold: rshift_hold {
+            compatible = "zmk,behavior-macro-one-param";
+            #binding-cells = <1>;
+            label = "RSHIFT_HOLD";
+            wait-ms = <0>;
+            tap-ms = <0>;
+            bindings =
+                <&macro_press &macro_param_1to1 &kp MACRO_PLACEHOLDER &mo 22>,
+                <&macro_pause_for_release>,
+                <&macro_release &macro_param_1to1 &kp MACRO_PLACEHOLDER &mo 22>;
         };
 
         // Hold MB1 until release for dragging, then return to BASE.
@@ -851,7 +948,7 @@
             bindings = <
 &D_alt_p_tab      &Z_ctrl_w     &kp H         &F_ctrl_r  &Left_ctrl_t                                        &kp RIGHT    &kp Q      &kp O          &W_lt 16 W  &kp X
 &kp D             &S_ctrl_a     &N_ctrl_s     &kp T      &G_ctrl_f                                           &kp L        &kp A      &kp I          &kp U       &lt 14 E
-&mt LEFT_SHIFT B  &R_ctrl_z     &M_ctrl_x     &kp C      &K_ctrl_v                                           &kp Y        &kp COMMA  &kp J          &kp DOT     &mt RIGHT_SHIFT V
+&mt LEFT_SHIFT B  &R_ctrl_z     &M_ctrl_x     &kp C      &K_ctrl_v                                           &kp Y        &kp COMMA  &kp J          &kp DOT     &rshift_mt RIGHT_SHIFT V
 &kp LCTRL         &kp LEFT_WIN  &kp LEFT_ALT  &none      &lt 9 SPACE   &number12_lt 0 TAB    &lt 11 BACKSPACE  &lt 4 ENTER             &kp RIGHT_ALT  &kp F18     &lt 18 ESC
             >;
 
@@ -1082,6 +1179,9 @@
             >;
         };
 
+        // All-&trans guard layer held while right Shift is held
+        // (&rshift_mt); only the trackball listener reacts to it
+        // (rshift_guard override, no zip_temp_layer).
         reserved_2 {
             display-name = "RESERVED_2";
             bindings = <

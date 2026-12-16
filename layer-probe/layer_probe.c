@@ -27,12 +27,23 @@
  *                    the hold-tap decides between its tap and hold actions.
  *                    (Ordinary keys are visible to the host as regular HID
  *                    input and need no extra signal.)
- *   Reconnect dbg  48cde4f5-f365-4d41-9c39-75699c509e5c
- *                    READ, UTF-8 text snapshot of the last keypress-
- *                    triggered reconnect burst: which position/source
- *                    triggered it, how long after the host disconnect, and
- *                    the recent position events around it (diagnostic for
- *                    spurious wake-from-sleep investigation).
+ *
+ *   Resolution dbg 48cde4f5-f365-4d41-9c39-75699c509e5c
+ *                    READ, UTF-8 text snapshot of the Resolution
+ *                    Multiplier diagnostic ring log recorded in the
+ *                    merged base (feature-report writes/reads and
+ *                    Bluetooth connect/disconnect/security events
+ *                    with timestamps and held values). Diagnostic
+ *                    for the BLE scroll-jump-after-sleep/resume
+ *                    investigation (2026-12-15); observation only.
+ *                    This reuses the UUID of the former
+ *                    reconnect-debug characteristic (removed in
+ *                    phase 3 together with its recording code) so
+ *                    the display app's existing f5 polling path
+ *                    (read every 5 s, append to debug.log on change)
+ *                    picks it up unchanged. Remove together with
+ *                    the base-side recording once the mechanism is
+ *                    identified.
  *
  * When the keyboard is used over USB, the same information is sent on a
  * second, vendor-defined HID interface (device HID_1, usage page 0xFF60,
@@ -44,6 +55,7 @@
  * The messages are zero-padded to the full 32-byte report size.
  */
 
+#include <stdio.h>
 #include <string.h>
 
 #include <zephyr/device.h>
@@ -62,9 +74,12 @@
 #include <zmk/events/position_state_changed.h>
 #include <zmk/keymap.h>
 #include <zmk/matrix.h>
+#if IS_ENABLED(CONFIG_ZMK_POINTING_SMOOTH_SCROLLING)
+#include <zmk/pointing/resolution_multipliers.h>
+#endif /* CONFIG_ZMK_POINTING_SMOOTH_SCROLLING */
 
 #if IS_ENABLED(CONFIG_ZMK_SPLIT_BLE_CENTRAL_BATTERY_LEVEL_FETCHING)
-#include <zmk/split/bluetooth/central.h>
+#include <zmk/split/central.h>
 #endif /* CONFIG_ZMK_SPLIT_BLE_CENTRAL_BATTERY_LEVEL_FETCHING */
 
 LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
@@ -74,9 +89,6 @@ LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 #define STATE_UUID   BT_UUID_128_ENCODE(0x48cde4f3, 0xf365, 0x4d41, 0x9c39, 0x75699c509e5c)
 #define EVENT_UUID   BT_UUID_128_ENCODE(0x48cde4f4, 0xf365, 0x4d41, 0x9c39, 0x75699c509e5c)
 #define DEBUG_UUID   BT_UUID_128_ENCODE(0x48cde4f5, 0xf365, 0x4d41, 0x9c39, 0x75699c509e5c)
-
-/* Implemented in the keypress-reconnect patch to ZMK's ble.c. */
-extern int zmk_ble_reconnect_debug_format(char *buf, size_t len);
 
 #define PROBE_MSG_LAYER     0x01
 #define PROBE_MSG_BATTERY   0x02
@@ -209,7 +221,7 @@ static uint8_t peripheral_battery_level = BATTERY_UNKNOWN;
 static uint8_t probe_peripheral_battery(void) {
 #if IS_ENABLED(CONFIG_ZMK_SPLIT_BLE_CENTRAL_BATTERY_LEVEL_FETCHING)
     uint8_t level;
-    if (zmk_split_get_peripheral_battery_level(0, &level) == 0) {
+    if (zmk_split_central_get_peripheral_battery_level(0, &level) == 0) {
         peripheral_battery_level = level;
     }
 #endif /* CONFIG_ZMK_SPLIT_BLE_CENTRAL_BATTERY_LEVEL_FETCHING */
@@ -236,11 +248,22 @@ static ssize_t read_state(struct bt_conn *conn, const struct bt_gatt_attr *attr,
     return bt_gatt_attr_read(conn, attr, buf, len, offset, state, sizeof(state));
 }
 
+/* Resolution Multiplier diagnostic snapshot (f5). The text is
+ * regenerated only at offset 0 so a long read returns one consistent
+ * snapshot even if a new event is recorded between chunks. */
 static ssize_t read_debug(struct bt_conn *conn, const struct bt_gatt_attr *attr, void *buf,
                           uint16_t len, uint16_t offset) {
-    static char debug_text[640];
-    const int text_len = zmk_ble_reconnect_debug_format(debug_text, sizeof(debug_text));
-    return bt_gatt_attr_read(conn, attr, buf, len, offset, debug_text, text_len);
+    static char debug_text[2560];
+    static int debug_text_len;
+
+    if (offset == 0) {
+#if IS_ENABLED(CONFIG_ZMK_POINTING_SMOOTH_SCROLLING)
+        debug_text_len = zmk_pointing_resolution_diag_format(debug_text, sizeof(debug_text));
+#else
+        debug_text_len = snprintf(debug_text, sizeof(debug_text), "resdiag unavailable");
+#endif
+    }
+    return bt_gatt_attr_read(conn, attr, buf, len, offset, debug_text, debug_text_len);
 }
 
 /* Storage backing the (notify-only) key event characteristic value. */
