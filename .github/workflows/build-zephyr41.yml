@@ -1,10 +1,14 @@
-# LiNEA40 build (v12, 2026-12-16)
-# Manual runs only, on main. Normal run artifacts are exactly two ZIPs:
+# LiNEA40 build (v13, 2026-12-16)
+# Manual runs only, on main. The normal run artifact is exactly one ZIP:
 #   LiNEA40-zephyr41-firmware.zip - flashing ZIP: ONLY the 3 UF2s, with
 #     the exact old-build file names (space included), at the ZIP root.
 #     The user's flashing app selects this ZIP; do not rename contents.
-#   LiNEA40-zephyr41-audit.zip - .config/.dts per target,
-#     west-manifest-freeze.yml, SHA256SUMS.txt. Need not be downloaded.
+# No audit ZIP (removed at the user's request, 2026-12-16): .config/.dts
+# and the frozen west manifest are no longer staged or uploaded. The
+# .config / layer-probe audit asserts below stay, because they cost
+# ~0s, catch features silently dropping out, and report in the job log;
+# the package job also logs the UF2 SHA256 sums. If a past build ever
+# needs its exact .config/.dts/manifest, re-add staging temporarily.
 # The three targets build in parallel jobs and hand their staged files
 # to the package job through actions/cache (keyed by run id), so no
 # intermediate firmware-<target> artifact appears on the run screen.
@@ -23,7 +27,7 @@
 # cache handoff compression (gzip) matches on save and restore. The
 # image is digest-pinned so that property cannot drift.
 # Why not the official reusable workflow? It has no hook for the audit
-# steps (.config audit, layer-probe check, freeze manifest), so this
+# steps (.config audit, layer-probe check), so this
 # file replicates its proven layout (isolated /tmp/zmk-config, west
 # init -l config) and adds them. Container pinned to :4.1 so the
 # SDK/Zephyr version cannot drift under a pinned west.yml.
@@ -262,15 +266,6 @@ jobs:
           stage="/tmp/ci-artifacts/${TARGET}"
           mkdir -p "${stage}"
           cp "build/${TARGET}/zephyr/zmk.uf2" "${stage}/LiNEA40_${TARGET}.uf2"
-          cp "build/${TARGET}/zephyr/.config" "${stage}/${TARGET}.config"
-          cp "build/${TARGET}/zephyr/zephyr.dts" "${stage}/${TARGET}.dts"
-          # Frozen manifest once (right job): exact resolved revisions,
-          # so a build stays reproducible/auditable after the fact.
-          if [ "${TARGET}" = "right" ]; then
-            west manifest --freeze --active-only \
-              > "${stage}/west-manifest-freeze.yml"
-            test -s "${stage}/west-manifest-freeze.yml"
-          fi
           ls -la "${stage}"
 
       # Save ccache under a run-unique key so it is stored every run
@@ -301,7 +296,7 @@ jobs:
 
   # BabbleSim BLE smoke test, revival path only (run_bsim input).
   # Runs in parallel with the builds; failure turns the run red but
-  # cannot block the firmware ZIPs. Mirrors the official
+  # cannot block the firmware ZIP. Mirrors the official
   # zmkfirmware/zmk ble-test.yml job.
   bsim-smoke:
     name: BabbleSim smoke (${{ inputs.bsim_test }})
@@ -421,10 +416,10 @@ jobs:
           retention-days: 14
           if-no-files-found: warn
 
-  # Final packaging: two ZIPs, both root-only layout. Runs only when
-  # all three build targets succeeded (needs: build).
+  # Final packaging: the flashing ZIP only, root-only layout. Runs
+  # only when all three build targets succeeded (needs: build).
   package:
-    name: Package firmware ZIPs
+    name: Package firmware ZIP
     needs: build
     runs-on: ubuntu-latest
     # Small image (41MB vs the build image's 708MB) with python3 and
@@ -494,38 +489,13 @@ jobs:
             printf '%s\n' "${entries}" | grep -qxF "${f}" || {
               echo "::error::${f} missing from flashing ZIP"; exit 1; }
           done
+          echo "SHA256 of the flashing UF2s (log only; no audit ZIP):"
+          (cd "${stage}" && sha256sum -- *.uf2)
 
-      - name: Upload flashing ZIP (before audit, so audit failure cannot block it)
+      - name: Upload flashing ZIP
         uses: actions/upload-artifact@v7
         with:
           path: LiNEA40-zephyr41-firmware.zip
-          archive: false
-          retention-days: 30
-          if-no-files-found: error
-
-      - name: Assemble audit ZIP (everything else)
-        shell: bash
-        run: |
-          set -euo pipefail
-          stage="audit-root"
-          mkdir -p "${stage}"
-          for t in left right settings_reset; do
-            cp "/tmp/ci-artifacts/${t}/${t}.config" "${stage}/"
-            cp "/tmp/ci-artifacts/${t}/${t}.dts" "${stage}/"
-          done
-          cp /tmp/ci-artifacts/right/west-manifest-freeze.yml "${stage}/"
-          test -s "${stage}/west-manifest-freeze.yml"
-          # Checksums of the flashing UF2s (old names) plus audit files.
-          (cd flash-root && sha256sum -- *.uf2) > "${stage}/SHA256SUMS.txt"
-          (cd "${stage}" && sha256sum $(ls | grep -v SHA256SUMS.txt) >> SHA256SUMS.txt)
-          ls -la "${stage}"
-          (cd "${stage}" && python3 -m zipfile -c "../LiNEA40-zephyr41-audit.zip" *)
-          python3 -m zipfile -l "LiNEA40-zephyr41-audit.zip"
-
-      - name: Upload audit ZIP
-        uses: actions/upload-artifact@v7
-        with:
-          path: LiNEA40-zephyr41-audit.zip
           archive: false
           retention-days: 30
           if-no-files-found: error
