@@ -160,11 +160,14 @@
     // itself is unchanged. Listed after number_block/scroller/snipe
     // so those modes keep their existing behaviour while Shift is
     // held. Layer 22 is all-&trans, so key bindings are unaffected.
+    // zip_runtime_mouse is omitted: it is defined in the right-half
+    // overlay only, and this keymap is shared with the left half
+    // (Studio scale/rotation trims simply do not apply while right
+    // Shift is held; their defaults are the identity anyway).
     rshift_guard {
         layers = <22>;
         input-processors = <&zip_pointer_accel>,
-                           <&zip_trackball_rotate>,
-                           <&zip_runtime_mouse>;
+                           <&zip_trackball_rotate>;
     };
 };
 
