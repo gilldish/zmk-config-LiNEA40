@@ -14,7 +14,7 @@ manifest:
     # C改マージ土台（sekigon nemu-link + cormoran B'移植）
     - name: zmk
       remote: gilldish
-      revision: 1e80486bfa923ca9afac08e80745bba22b92aa3c
+      revision: 7631a42ee0d61309eb90d8094d91e6ebe8542c04
       import: app/west.yml
     # Zephyrは当面公式版にコミット固定（sekigon浮動参照を上書き。ドングル段で再検討）
     - name: zephyr
