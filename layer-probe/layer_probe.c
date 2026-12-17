@@ -253,7 +253,7 @@ static ssize_t read_state(struct bt_conn *conn, const struct bt_gatt_attr *attr,
  * snapshot even if a new event is recorded between chunks. */
 static ssize_t read_debug(struct bt_conn *conn, const struct bt_gatt_attr *attr, void *buf,
                           uint16_t len, uint16_t offset) {
-    static char debug_text[2560];
+    static char debug_text[6144]; /* resdiag + advdiag diagnostic snapshot (2026-12-18, temporary) */
     static int debug_text_len;
 
     if (offset == 0) {
