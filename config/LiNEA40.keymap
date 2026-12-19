@@ -819,6 +819,7 @@
             bindings = <&mo 14>, <&mouse_exit_mo9>;
         };
 
+
         win_start_left: win_start_left {
             compatible = "zmk,behavior-macro";
             #binding-cells = <0>;
@@ -1055,7 +1056,7 @@
         mouse {
             display-name = "MOUSE";
             bindings = <
-&trans  &trans  &trans  &trans  &trans                             &none   &none            &trans           &trans   &layer_off 8
+&trans  &trans  &trans  &trans  &trans                             &none   &none            &trans           &W_lt 16 W   &layer_off 8
 &trans  &trans  &trans  &trans  &trans                             &none   &click_and_exit  &click_and_exit  &mkp MB2  &scroll_snipe_td
 &trans  &trans  &trans  &trans  &trans                             &none   &kp F20          &mkp MB4         &mkp MB5  &tog 8
 &trans  &trans  &trans  &trans  &mouse_exit_mo9  &trans    &trans  &trans                   &trans           &trans    &trans
