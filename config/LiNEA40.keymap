@@ -199,6 +199,15 @@
             layers = <8>;
         };
 
+        // Mouse layer: U (18) + E (19) chord for snipe
+        // (exit mouse layer, hold layer 15 while held).
+        SnipeChord {
+            bindings = <&mouse_exit_mo9>;
+            key-positions = <18 19>;
+            layers = <8>;
+            timeout-ms = <50>;
+        };
+
         IMEOFF {
             bindings = <&IME_OFF_mouseout>;
             key-positions = <13 12>;
@@ -809,16 +818,6 @@
                 <&go_action_layer 0>;
         };
 
-        // Mouse layer key 19: hold once for the scroll layer (14),
-        // tap then hold for snipe (exit mouse layer, hold layer 15).
-        scroll_snipe_td: scroll_snipe_td {
-            compatible = "zmk,behavior-tap-dance";
-            #binding-cells = <0>;
-            label = "SCROLL_SNIPE_TD";
-            tapping-term-ms = <200>;
-            bindings = <&mo 14>, <&mouse_exit_mo9>;
-        };
-
 
         win_start_left: win_start_left {
             compatible = "zmk,behavior-macro";
@@ -1057,7 +1056,7 @@
             display-name = "MOUSE";
             bindings = <
 &trans  &trans  &trans  &trans  &trans                             &none   &none            &none            &mo 16   &layer_off 8
-&trans  &trans  &trans  &trans  &trans                             &none   &click_and_exit  &click_and_exit  &mkp MB2  &scroll_snipe_td
+&trans  &trans  &trans  &trans  &trans                             &none   &click_and_exit  &click_and_exit  &mkp MB2  &mo 14
 &trans  &trans  &trans  &trans  &trans                             &none   &kp F20          &mkp MB4         &mkp MB5  &tog 8
 &trans  &trans  &trans  &trans  &mouse_exit_mo9  &trans    &trans  &trans                   &trans           &trans    &trans
             >;
