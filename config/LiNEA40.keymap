@@ -635,15 +635,71 @@
 
     macros {
         // A profile choice starts at that device's base. BT2 and BT3 use the Windows base.
-        select_profile: select_profile {
-            compatible = "zmk,behavior-macro-two-param";
-            #binding-cells = <2>;
+        // Selecting a profile also disconnects every other profile: ZMK otherwise
+        // keeps inactive connections alive, and a still-connected iPad (BT4) hides
+        // its software keyboard even while Windows (BT0) is in use (2026-12-22).
+        // Order matters: BT_SEL first, then BT_DISC the others. Disconnecting the
+        // still-active profile would set the keypress-reconnect waiting state and
+        // suppress advertising to the new target. BT_DISC of an unpaired or
+        // unconnected profile is a no-op (-ENODEV).
+        select_profile_0: select_profile_0 {
+            compatible = "zmk,behavior-macro";
+            #binding-cells = <0>;
             wait-ms = <0>;
             tap-ms = <0>;
             bindings =
                 <&macro_press>,
-                <&macro_param_2to1 &to 0>,
-                <&macro_param_1to2 &bt BT_SEL 0>;
+                <&to 0>,
+                <&bt BT_SEL 0>,
+                <&bt BT_DISC 1 &bt BT_DISC 2 &bt BT_DISC 3 &bt BT_DISC 4>;
+        };
+
+        select_profile_1: select_profile_1 {
+            compatible = "zmk,behavior-macro";
+            #binding-cells = <0>;
+            wait-ms = <0>;
+            tap-ms = <0>;
+            bindings =
+                <&macro_press>,
+                <&to 1>,
+                <&bt BT_SEL 1>,
+                <&bt BT_DISC 0 &bt BT_DISC 2 &bt BT_DISC 3 &bt BT_DISC 4>;
+        };
+
+        select_profile_2: select_profile_2 {
+            compatible = "zmk,behavior-macro";
+            #binding-cells = <0>;
+            wait-ms = <0>;
+            tap-ms = <0>;
+            bindings =
+                <&macro_press>,
+                <&to 0>,
+                <&bt BT_SEL 2>,
+                <&bt BT_DISC 0 &bt BT_DISC 1 &bt BT_DISC 3 &bt BT_DISC 4>;
+        };
+
+        select_profile_3: select_profile_3 {
+            compatible = "zmk,behavior-macro";
+            #binding-cells = <0>;
+            wait-ms = <0>;
+            tap-ms = <0>;
+            bindings =
+                <&macro_press>,
+                <&to 0>,
+                <&bt BT_SEL 3>,
+                <&bt BT_DISC 0 &bt BT_DISC 1 &bt BT_DISC 2 &bt BT_DISC 4>;
+        };
+
+        select_profile_4: select_profile_4 {
+            compatible = "zmk,behavior-macro";
+            #binding-cells = <0>;
+            wait-ms = <0>;
+            tap-ms = <0>;
+            bindings =
+                <&macro_press>,
+                <&to 2>,
+                <&bt BT_SEL 4>,
+                <&bt BT_DISC 0 &bt BT_DISC 1 &bt BT_DISC 2 &bt BT_DISC 3>;
         };
 
         // Clear ordinary layers in descending order. Conditional overlays follow those layers.
@@ -1173,7 +1229,7 @@
         wireless {
             display-name = "WIRELESS";
             bindings = <
-&select_profile 0 0    &select_profile 1 1  &select_profile 2 0  &select_profile 3 0  &select_profile 4 2                              &select_profile 0 0    &select_profile 1 1  &select_profile 2 0  &select_profile 3 0   &select_profile 4 2
+&select_profile_0      &select_profile_1    &select_profile_2    &select_profile_3    &select_profile_4                                &select_profile_0      &select_profile_1    &select_profile_2    &select_profile_3     &select_profile_4
 &trans          &trans        &trans        &out OUT_BLE  &out OUT_USB                              &trans          &trans        &trans        &bt BT_DISC 4  &sleep
 &bt BT_CLR      &trans        &trans        &trans        &trans                                    &trans          &trans        &trans        &trans         &go_action_layer 12
 &bt BT_CLR_ALL  &trans        &trans        &trans        &trans        &bootloader    &bootloader  &studio_unlock                &trans        &trans         &trans
