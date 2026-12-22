@@ -1061,12 +1061,16 @@
             >;
         };
 
+        // 2026-12-22: key29 (V position) was &tog 8. &tog is locking, so
+        // pressing it while MOUSE was active locked layer 8 and blocked
+        // key9/IME-combo/AML exits (stuck-layer incident). Toggle removed
+        // at user request; &none (not &trans, to avoid V/RShift showing through).
         mouse {
             display-name = "MOUSE";
             bindings = <
 &trans  &trans  &trans  &trans  &trans                             &none   &none            &none            &mo 16   &layer_off 8
 &trans  &trans  &trans  &trans  &trans                             &none   &click_and_exit  &click_and_exit  &mkp MB2  &scroll_snipe_dth
-&trans  &trans  &trans  &trans  &trans                             &none   &kp F20          &mkp MB4         &mkp MB5  &tog 8
+&trans  &trans  &trans  &trans  &trans                             &none   &kp F20          &mkp MB4         &mkp MB5  &none
 &trans  &trans  &trans  &trans  &mouse_exit_mo9  &trans    &trans  &trans                   &trans           &trans    &trans
             >;
         };
