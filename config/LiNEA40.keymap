@@ -635,13 +635,15 @@
 
     macros {
         // A profile choice starts at that device's base. BT2 and BT3 use the Windows base.
-        // Selecting a profile also disconnects every other profile: ZMK otherwise
-        // keeps inactive connections alive, and a still-connected iPad (BT4) hides
-        // its software keyboard even while Windows (BT0) is in use (2026-12-22).
-        // Order matters: BT_SEL first, then BT_DISC the others. Disconnecting the
-        // still-active profile would set the keypress-reconnect waiting state and
-        // suppress advertising to the new target. BT_DISC of an unpaired or
-        // unconnected profile is a no-op (-ENODEV).
+        // Selecting any profile other than BT4 also disconnects BT4 (iPad) only:
+        // ZMK otherwise keeps inactive connections alive, and a still-connected
+        // iPad hides its software keyboard even while Windows (BT0) is in use
+        // (2026-12-22). Selecting BT4 itself disconnects nothing, so the Windows
+        // connection (and DYA Studio over it) stays up. Order matters: BT_SEL
+        // first, then BT_DISC 4. Disconnecting the still-active profile would set
+        // the keypress-reconnect waiting state and suppress advertising to the
+        // new target. BT_DISC of an unpaired or unconnected profile is a no-op
+        // (-ENODEV).
         select_profile_0: select_profile_0 {
             compatible = "zmk,behavior-macro";
             #binding-cells = <0>;
@@ -651,7 +653,7 @@
                 <&macro_press>,
                 <&to 0>,
                 <&bt BT_SEL 0>,
-                <&bt BT_DISC 1 &bt BT_DISC 2 &bt BT_DISC 3 &bt BT_DISC 4>;
+                <&bt BT_DISC 4>;
         };
 
         select_profile_1: select_profile_1 {
@@ -663,7 +665,7 @@
                 <&macro_press>,
                 <&to 1>,
                 <&bt BT_SEL 1>,
-                <&bt BT_DISC 0 &bt BT_DISC 2 &bt BT_DISC 3 &bt BT_DISC 4>;
+                <&bt BT_DISC 4>;
         };
 
         select_profile_2: select_profile_2 {
@@ -675,7 +677,7 @@
                 <&macro_press>,
                 <&to 0>,
                 <&bt BT_SEL 2>,
-                <&bt BT_DISC 0 &bt BT_DISC 1 &bt BT_DISC 3 &bt BT_DISC 4>;
+                <&bt BT_DISC 4>;
         };
 
         select_profile_3: select_profile_3 {
@@ -687,7 +689,7 @@
                 <&macro_press>,
                 <&to 0>,
                 <&bt BT_SEL 3>,
-                <&bt BT_DISC 0 &bt BT_DISC 1 &bt BT_DISC 2 &bt BT_DISC 4>;
+                <&bt BT_DISC 4>;
         };
 
         select_profile_4: select_profile_4 {
@@ -698,8 +700,7 @@
             bindings =
                 <&macro_press>,
                 <&to 2>,
-                <&bt BT_SEL 4>,
-                <&bt BT_DISC 0 &bt BT_DISC 1 &bt BT_DISC 2 &bt BT_DISC 3>;
+                <&bt BT_SEL 4>;
         };
 
         // Clear ordinary layers in descending order. Conditional overlays follow those layers.
