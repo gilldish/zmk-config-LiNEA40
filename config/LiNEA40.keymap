@@ -57,7 +57,7 @@
             codes = <INPUT_REL_X INPUT_REL_Y>;
             track-remainders;
             low-gain-x100 = <65>;
-            max-gain-x100 = <125>;
+            max-gain-x100 = <160>;
             center-x100 = <125>;
         };
 
