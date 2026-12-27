@@ -1,4 +1,11 @@
-# LiNEA40 build (v15, 2026-12-28: nemu-link switchable dongle)
+# LiNEA40 build (v16, 2026-12-28: nemu-link switchable dongle)
+# v16 fix: audit expected 'CONFIG_NRF_SECURITY=n' in .config, but
+# Kconfig writes disabled bools as '# CONFIG_NRF_SECURITY is not set',
+# so left/right built fine and then failed the audit. Accept the
+# not-set form (and still forbid =y). Also tee the west build log and
+# emit its tail as an annotation on failure, so the root-cause line is
+# visible via the public API without opening the job log (the dongle
+# configure failure in the first v15 run was not diagnosable that way).
 # v15 fix: container jobs run steps with sh (dash), not bash, so the
 # West build step must not use bash arrays (shield_args=() failed with
 # 'Syntax error: "(" unexpected' on all four targets in v14). It now
@@ -195,8 +202,22 @@ jobs:
           # layer-probe/CMakeLists.txt gates its sources to
           # right+central+BLE, so left/settings_reset only gain the DT
           # bindings. The audit step asserts that.
-          west build -s zmk/app -d "build/${{ matrix.name }}" \
-            -b "${{ matrix.board }}" ${snippet_args} -- "$@"
+          # Tee to a log; on failure, surface the tail (incl. the CMake
+          # error line) as annotations. POSIX sh: no pipefail, so check
+          # the exit code via a status file written by the subshell.
+          rm -f build-status.txt
+          { west build -s zmk/app -d "build/${{ matrix.name }}" \
+              -b "${{ matrix.board }}" ${snippet_args} -- "$@"; \
+            echo $? > build-status.txt; } 2>&1 | tee build.log
+          rc=$(cat build-status.txt)
+          if [ "${rc}" != "0" ]; then
+            echo "::error::${{ matrix.name }}: west build failed rc=${rc}"
+            grep -E "CMake Error|FATAL_ERROR|error:|Error" build.log | head -20 | \
+              while IFS= read -r line; do echo "::error::${line}"; done
+            tail -30 build.log | \
+              while IFS= read -r line; do echo "::error::${line}"; done
+            exit "${rc}"
+          fi
 
       - name: ccache stats (${{ matrix.name }})
         run: |
@@ -235,7 +256,10 @@ jobs:
           if [ "${TARGET}" != "settings_reset" ]; then
             require "CONFIG_ZMK_NEMU_LINK=y"
             require "CONFIG_ESB_MAX_PAYLOAD_LENGTH=64"
-            require "CONFIG_NRF_SECURITY=n"
+            # Kconfig writes disabled bools as '# X is not set', never
+            # 'X=n', in .config. Require the not-set form, forbid =y.
+            require "# CONFIG_NRF_SECURITY is not set"
+            forbid "CONFIG_NRF_SECURITY"
           fi
           case "${TARGET}" in
             dongle)
