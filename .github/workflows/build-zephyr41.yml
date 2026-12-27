@@ -1,6 +1,6 @@
-# LiNEA40 build (v13, 2026-12-16)
+# LiNEA40 build (v14, 2026-12-28: nemu-link switchable dongle)
 # Manual runs only, on main. The normal run artifact is exactly one ZIP:
-#   LiNEA40-zephyr41-firmware.zip - flashing ZIP: ONLY the 3 UF2s, with
+#   LiNEA40-zephyr41-firmware.zip - flashing ZIP: ONLY the 4 UF2s, with
 #     the exact old-build file names (space included), at the ZIP root.
 #     The user's flashing app selects this ZIP; do not rename contents.
 # No audit ZIP (removed at the user's request, 2026-12-16): .config/.dts
@@ -9,7 +9,7 @@
 # ~0s, catch features silently dropping out, and report in the job log;
 # the package job also logs the UF2 SHA256 sums. If a past build ever
 # needs its exact .config/.dts/manifest, re-add staging temporarily.
-# The three targets build in parallel jobs and hand their staged files
+# The four targets build in parallel jobs and hand their staged files
 # to the package job through actions/cache (keyed by run id), so no
 # intermediate firmware-<target> artifact appears on the run screen.
 # Cache handoff notes: package restores with fail-on-cache-miss and no
@@ -62,7 +62,7 @@ env:
 jobs:
   build:
     name: Build ${{ matrix.name }}
-    if: ${{ github.ref == 'refs/heads/main' }}
+    if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/nemu-link' }}
     runs-on: ubuntu-latest
     container:
       image: docker.io/zmkfirmware/zmk-build-arm:4.1
@@ -72,12 +72,19 @@ jobs:
       matrix:
         include:
           - name: left
+            board: "xiao_ble//zmk"
             shield: "LiNEA40_left rgbled_adapter"
             snippet: ""
           - name: right
+            board: "xiao_ble//zmk"
             shield: "LiNEA40_right rgbled_adapter"
             snippet: "studio-rpc-usb-uart"
+          - name: dongle
+            board: "nemu-link-dongle"
+            shield: ""
+            snippet: "studio-rpc-usb-uart"
           - name: settings_reset
+            board: "xiao_ble//zmk"
             shield: "settings_reset"
             snippet: ""
     steps:
@@ -110,6 +117,8 @@ jobs:
             /tmp/zmk-config/zmk-feature-runtime-macro/
             /tmp/zmk-config/zmk-driver-pmw3610-with-custom-studio-rpc/
             /tmp/zmk-config/zmk-rgbled-widget/
+            /tmp/zmk-config/nrf/
+            /tmp/zmk-config/nrfxlib/
           key: ${{ runner.os }}-zephyr41-build-${{ hashFiles('config/west.yml') }}
           restore-keys: |
             ${{ runner.os }}-zephyr41-build-
@@ -143,6 +152,8 @@ jobs:
             /tmp/zmk-config/zmk-feature-runtime-macro/
             /tmp/zmk-config/zmk-driver-pmw3610-with-custom-studio-rpc/
             /tmp/zmk-config/zmk-rgbled-widget/
+            /tmp/zmk-config/nrf/
+            /tmp/zmk-config/nrfxlib/
           key: ${{ runner.os }}-zephyr41-build-${{ hashFiles('config/west.yml') }}
 
       # Per-target ccache (~9MB for right). Key includes the west.yml
@@ -167,14 +178,18 @@ jobs:
           if [ -n "${SNIPPET}" ]; then
             snippet_args="-S ${SNIPPET}"
           fi
+          shield_args=()
+          if [ -n "${SHIELD}" ]; then
+            shield_args=(-DSHIELD="${SHIELD}")
+          fi
           # Repo root as extra module for ALL targets (official parity):
           # layer-probe/CMakeLists.txt gates its sources to
           # right+central+BLE, so left/settings_reset only gain the DT
           # bindings. The audit step asserts that.
           west build -s zmk/app -d "build/${{ matrix.name }}" \
-            -b "xiao_ble//zmk" ${snippet_args} -- \
+            -b "${{ matrix.board }}" ${snippet_args} -- \
             -DZMK_CONFIG="${BASE_DIR}/config" \
-            -DSHIELD="${SHIELD}" \
+            "${shield_args[@]}" \
             -DZMK_EXTRA_MODULES="${GITHUB_WORKSPACE}"
 
       - name: ccache stats (${{ matrix.name }})
@@ -210,6 +225,29 @@ jobs:
           }
 
           require "CONFIG_ZMK_BOARD_COMPAT=y"
+          # nemu-link switchable: all radio targets, not settings_reset
+          if [ "${TARGET}" != "settings_reset" ]; then
+            require "CONFIG_ZMK_NEMU_LINK=y"
+            require "CONFIG_ESB_MAX_PAYLOAD_LENGTH=64"
+            require "CONFIG_NRF_SECURITY=n"
+          fi
+          case "${TARGET}" in
+            dongle)
+              require "CONFIG_ZMK_NEMU_LINK_MODE_CONTROL=y"
+              require "CONFIG_ZMK_NEMU_LINK_MODE_CHORD=y"
+              require "CONFIG_ZMK_POINTING=y"
+              require "CONFIG_ZMK_POINTING_SMOOTH_SCROLLING=y"
+              require "CONFIG_ZMK_NEMU_LINK_STUDIO_ENDPOINT=y"
+              require "CONFIG_ZMK_NEMU_LINK_STUDIO_SYNC=y"
+              require "CONFIG_ZMK_STUDIO=y"
+              forbid "CONFIG_ZMK_BLE"
+              ;;
+            left|right)
+              require "CONFIG_ZMK_NEMU_LINK_MODE_SWITCH=y"
+              require "CONFIG_ZMK_NEMU_LINK_MODE_CHORD=y"
+              forbid "CONFIG_ZMK_NEMU_LINK_BOOT_ESB"
+              ;;
+          esac
           case "${TARGET}" in
             right)
               require "CONFIG_ZMK_SPLIT_ROLE_CENTRAL=y"
@@ -240,18 +278,22 @@ jobs:
               ;;
           esac
 
-          # layer-probe objects: present on right, absent elsewhere.
-          # Remove together with the layer-probe diagnostics.
+          # layer-probe objects: layer_probe.c on right only; the three
+          # input processors wherever CONFIG_ZMK_POINTING is on
+          # (left/right/dongle; ESB chain runs on the dongle).
           for obj in layer_probe.c.obj \
                      input_processor_scroll_accel.c.obj \
                      input_processor_pointer_accel.c.obj \
                      input_processor_xy_rotate.c.obj; do
             found=$(find "build/${TARGET}" -name "${obj}" | head -n 1)
-            if [ "${TARGET}" = "right" ] && [ -z "${found}" ]; then
+            want=0
+            if [ "${TARGET}" = "right" ]; then want=1; fi
+            if [ "${TARGET}" != "settings_reset" ] && [ "${obj}" != "layer_probe.c.obj" ]; then want=1; fi
+            if [ "${want}" = "1" ] && [ -z "${found}" ]; then
               echo "::error::${TARGET}: ${obj} missing (extra module not applied?)"
               exit 1
             fi
-            if [ "${TARGET}" != "right" ] && [ -n "${found}" ]; then
+            if [ "${want}" = "0" ] && [ -n "${found}" ]; then
               echo "::error::${TARGET}: ${obj} unexpectedly present: ${found}"
               exit 1
             fi
@@ -336,6 +378,8 @@ jobs:
             /tmp/zmk-config/zmk-feature-runtime-macro/
             /tmp/zmk-config/zmk-driver-pmw3610-with-custom-studio-rpc/
             /tmp/zmk-config/zmk-rgbled-widget/
+            /tmp/zmk-config/nrf/
+            /tmp/zmk-config/nrfxlib/
           key: ${{ runner.os }}-zephyr41-bsim-${{ hashFiles('config/west.yml') }}
           restore-keys: |
             ${{ runner.os }}-zephyr41-bsim-
@@ -417,7 +461,7 @@ jobs:
           if-no-files-found: warn
 
   # Final packaging: the flashing ZIP only, root-only layout. Runs
-  # only when all three build targets succeeded (needs: build).
+  # only when all four build targets succeeded (needs: build).
   package:
     name: Package firmware ZIP
     needs: build
@@ -448,6 +492,12 @@ jobs:
           path: /tmp/ci-artifacts/right
           key: linea40-handoff-${{ github.run_id }}-right
           fail-on-cache-miss: true
+      - name: Restore dongle handoff
+        uses: actions/cache/restore@v6
+        with:
+          path: /tmp/ci-artifacts/dongle
+          key: linea40-handoff-${{ github.run_id }}-dongle
+          fail-on-cache-miss: true
       - name: Restore settings_reset handoff
         uses: actions/cache/restore@v6
         with:
@@ -455,13 +505,13 @@ jobs:
           key: linea40-handoff-${{ github.run_id }}-settings_reset
           fail-on-cache-miss: true
 
-      - name: Assemble flashing ZIP (3 UF2s only, old file names)
+      - name: Assemble flashing ZIP (4 UF2s only, old file names + dongle)
         shell: bash
         run: |
           set -euo pipefail
           stage="flash-root"
           mkdir -p "${stage}"
-          for t in left right settings_reset; do
+          for t in left right dongle settings_reset; do
             test -s "/tmp/ci-artifacts/${t}/LiNEA40_${t}.uf2"
           done
           # Exact old-build names. Note the SPACE - do not "fix" it.
@@ -469,6 +519,8 @@ jobs:
              "${stage}/LiNEA40_left rgbled_adapter-seeeduino_xiao_ble-zmk.uf2"
           cp "/tmp/ci-artifacts/right/LiNEA40_right.uf2" \
              "${stage}/LiNEA40_right rgbled_adapter-seeeduino_xiao_ble-zmk.uf2"
+          cp "/tmp/ci-artifacts/dongle/LiNEA40_dongle.uf2" \
+             "${stage}/nemu-link-dongle.uf2"
           cp "/tmp/ci-artifacts/settings_reset/LiNEA40_settings_reset.uf2" \
              "${stage}/settings_reset-seeeduino_xiao_ble-zmk.uf2"
           ls -la "${stage}"
@@ -479,13 +531,14 @@ jobs:
             echo "::error::flashing ZIP contains nested paths"; exit 1
           fi
           count=$(printf '%s\n' "${entries}" | grep -c .)
-          if [ "${count}" -ne 3 ]; then
-            echo "::error::flashing ZIP must contain exactly 3 files, got ${count}"
+          if [ "${count}" -ne 4 ]; then
+            echo "::error::flashing ZIP must contain exactly 4 files, got ${count}"
             exit 1
           fi
           for f in "LiNEA40_left rgbled_adapter-seeeduino_xiao_ble-zmk.uf2" \
                    "LiNEA40_right rgbled_adapter-seeeduino_xiao_ble-zmk.uf2" \
-                   "settings_reset-seeeduino_xiao_ble-zmk.uf2"; do
+                   "nemu-link-dongle.uf2" \
+            "settings_reset-seeeduino_xiao_ble-zmk.uf2"; do
             printf '%s\n' "${entries}" | grep -qxF "${f}" || {
               echo "::error::${f} missing from flashing ZIP"; exit 1; }
           done
