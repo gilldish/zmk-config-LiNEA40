@@ -14,3 +14,30 @@
 &left_encoder {
    status = "okay";
 };
+
+/* --- nemu-link switchable: radio/chord nodes + key partition --- */
+/ {
+    nemu_link_split {
+        compatible = "sekigon,nemu-link-radio";
+    };
+    nemu_link {
+        compatible = "sekigon,nemu-link";
+        /* Chord (hold both, dongle-absent BLE recovery / ESB entry):
+         * source-0 (left)  = positions 0+4  (left top row, both ends)
+         * source-1 (right) = positions 5+9  (right top row, both ends)
+         * Same values on left, right and dongle. */
+        source-0-switch-positions = <0 4>;
+        source-1-switch-positions = <5 9>;
+    };
+};
+&code_partition {
+    reg = <0x00027000 0x000c4000>;
+};
+&flash0 {
+    partitions {
+        nemu_link_key_partition: partition@eb000 {
+            label = "nemu_link_key";
+            reg = <0x000eb000 0x00001000>;
+        };
+    };
+};

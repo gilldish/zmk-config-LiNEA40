@@ -1,0 +1,8 @@
+/* nemu-link dongle keymap: the dongle is the ESB central, so it runs
+ * the exact same keymap as the halves. Include the shared keymap
+ * instead of keeping a copy (no double maintenance): scroll-accel
+ * first-report fix, snipe 1/3, right-Shift guard, IMEON exclusion,
+ * Ctrl+R and the BT profile macros all apply here automatically.
+ * The trackball listener chain itself is in nemu-link-dongle.overlay
+ * (input-split proxy), mirroring the right half. */
+#include "LiNEA40.keymap"

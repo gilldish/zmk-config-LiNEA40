@@ -1,4 +1,4 @@
-# Phase 2 (zephyr41 branch): build matrix for the merged base.
+# Build matrix: left / right / nemu-link dongle / settings_reset.
 # NOTE: both halves need the repo root as an extra Zephyr module
 # (layer-probe + scroll-accel DT binding). The GitHub Actions workflow
 # for this branch must pass -DZMK_EXTRA_MODULES=<repo root> for left
@@ -11,3 +11,5 @@ include:
     snippet: studio-rpc-usb-uart
   - board: xiao_ble//zmk
     shield: settings_reset
+  - board: nemu-link-dongle
+    snippet: studio-rpc-usb-uart

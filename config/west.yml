@@ -14,12 +14,13 @@ manifest:
     # C改マージ土台（sekigon nemu-link + cormoran B'移植）
     - name: zmk
       remote: gilldish
-      revision: 97581506490f18b12613b9b22336c69ea986d4f0
+      revision: 232006a6256ace72769e1196a2dc09b3ae43c91e
       import: app/west.yml
-    # Zephyrは当面公式版にコミット固定（sekigon浮動参照を上書き。ドングル段で再検討）
+    # nemu-linkドングル段: sekigon版Zephyr v4.1.0+nemu-linkにピン留め
+    # (ESB/HOPに必要なsekigon側変更を含む。左右・ドングル共通)
     - name: zephyr
-      remote: zmkfirmware
-      revision: 10ba6d0cb38bc3d258775d27982f707599320085
+      remote: sekigon
+      revision: 4ee88178a632be8cf77b2a018fc2fbf49a3c27ac
       clone-depth: 1
       import:
         name-blocklist:
@@ -86,6 +87,16 @@ manifest:
     - name: zmk-feature-nemu-link
       remote: sekigon
       revision: 77f6178e2a80108a91fe39dbca8bc9f7ff10ec92
+      # sdk-nrf (sekigon zmk-v0.4+nemu-link) + nrfxlibを取り込む。
+      # ESB subsysはsdk-nrf側にあるため必須。
+      import: config/west.yml
+    # sdk-nrfはimport側がブランチ名指定(zmk-v0.4+nemu-link)のため、
+    # 同名プロジェクト定義でSHAにピン留めしてドリフトを止める
+    # (2026-12-15証明時に取得した先端 e53558a)。nrfxlibはimport側で
+    # 既にSHAピン済み。
+    - name: nrf
+      url: https://github.com/sekigon-gonnoc/sdk-nrf
+      revision: e53558a20c71f22f4eea527832896145deca0335
     # DYA核モジュール（段階導入: まず核のみ）
     - name: zmk-module-settings-rpc
       remote: cormoran
