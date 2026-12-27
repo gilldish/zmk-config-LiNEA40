@@ -25,3 +25,15 @@ properties:
     required: true
   rate-mode:
     type: boolean
+  smoothing-alpha-x100:
+    type: int
+    default: 50
+    description: |
+      Weight of the newest speed sample in percent. 50 (default) is the
+      historical half-and-half average; 100 uses the instantaneous speed.
+  first-report-sample:
+    type: boolean
+    description: |
+      Estimate speed from the first report after a >100ms pause (nominal
+      8ms interval) instead of applying the previous/low gain to it.
+      Ignored in rate-mode.

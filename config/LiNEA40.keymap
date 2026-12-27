@@ -59,6 +59,8 @@
             low-gain-x100 = <65>;
             max-gain-x100 = <160>;
             center-x100 = <125>;
+            smoothing-alpha-x100 = <100>;
+            first-report-sample;
         };
 
         // Pointer acceleration reproducing the old PMW3610 driver-fork

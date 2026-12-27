@@ -27,6 +27,8 @@ struct scroll_accel_config {
     uint16_t low_gain_x100;
     uint16_t max_gain_x100;
     uint16_t center_x100;
+    uint16_t smoothing_alpha_x100;
+    bool first_report_sample;
     size_t codes_len;
     uint16_t codes[];
 };
@@ -79,7 +81,16 @@ static int scroll_accel_handle_event(const struct device *dev, struct input_even
         } else {
             sample = (int32_t)(abs(event->value) * 100 / dt);
         }
-        data->speed_x100 = (data->speed_x100 == 0) ? sample : (data->speed_x100 + sample) / 2;
+        int32_t alpha = cfg->smoothing_alpha_x100;
+        data->speed_x100 = (data->speed_x100 == 0)
+                               ? sample
+                               : (data->speed_x100 * (100 - alpha) + sample * alpha) / 100;
+    } else if (cfg->first_report_sample && !cfg->rate_mode) {
+        /* First report after a long pause (or ever): estimate the speed
+         * from this report alone, assuming the nominal 8ms report
+         * interval, instead of applying the stale/low gain to the
+         * initial flick movement. */
+        data->speed_x100 = (int32_t)(abs(event->value) * 100 / 8);
     }
 
     int64_t v = data->speed_x100;
@@ -112,6 +123,8 @@ static struct zmk_input_processor_driver_api scroll_accel_driver_api = {
         .low_gain_x100 = DT_INST_PROP(n, low_gain_x100),                                           \
         .max_gain_x100 = DT_INST_PROP(n, max_gain_x100),                                           \
         .center_x100 = DT_INST_PROP(n, center_x100),                                               \
+        .smoothing_alpha_x100 = DT_INST_PROP_OR(n, smoothing_alpha_x100, 50),                      \
+        .first_report_sample = DT_INST_PROP_OR(n, first_report_sample, false),                     \
         .codes_len = DT_INST_PROP_LEN(n, codes),                                                   \
         .codes = DT_INST_PROP(n, codes),                                                           \
     };                                                                                             \
