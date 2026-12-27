@@ -78,7 +78,7 @@
     /* Encoder events arrive via split transport; the dongle still needs a
      * keymap-sensors entry so ZMK_KEYMAP_SENSORS_LEN=1 and received sensor
      * events are not dropped. Mock device is disabled (no local device). */
-    mock_encoder: mock_encoder {
+    left_encoder: encoder_left {
         compatible = "zmk,sensor-encoder-mock";
         status = "disabled";
         event-period = <1000>;
@@ -87,7 +87,7 @@
 
     sensors: sensors {
         compatible = "zmk,keymap-sensors";
-        sensors = <&mock_encoder>;
+        sensors = <&left_encoder>;
         triggers-per-rotation = <8>;
     };
 
