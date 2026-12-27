@@ -1,4 +1,13 @@
-# LiNEA40 build (v18, 2026-12-28: nemu-link switchable dongle)
+# LiNEA40 build (v19, 2026-12-28: nemu-link switchable dongle)
+# v19 fix: the audit required CONFIG_ZMK_BOARD_COMPAT=y for every
+# target, but the nemu-link-dongle board does not set it (only the
+# xiao_ble board compat layer does), so the dongle built fine and
+# then failed the audit (run 52157236494). Require it only for
+# non-dongle targets; require CONFIG_BOARD="nemu-link-dongle" for
+# the dongle instead. Verified by running the extracted audit block
+# against all four local build trees.
+# v18 fix: env renamed SHIELD -> MATRIX_SHIELD (empty SHIELD="" made
+# Zephyr shields.cmake fail with "Invalid SHIELD" on the dongle).
 # v16 fix: audit expected 'CONFIG_NRF_SECURITY=n' in .config, but
 # Kconfig writes disabled bools as '# CONFIG_NRF_SECURITY is not set',
 # so left/right built fine and then failed the audit. Accept the
@@ -269,7 +278,13 @@ jobs:
             fi
           }
 
-          require "CONFIG_ZMK_BOARD_COMPAT=y"
+          # ZMK_BOARD_COMPAT comes from the xiao_ble board compat
+          # layer; the nemu-link-dongle board does not set it.
+          if [ "${TARGET}" = "dongle" ]; then
+            require 'CONFIG_BOARD="nemu-link-dongle"'
+          else
+            require "CONFIG_ZMK_BOARD_COMPAT=y"
+          fi
           # nemu-link switchable: all radio targets, not settings_reset
           if [ "${TARGET}" != "settings_reset" ]; then
             require "CONFIG_ZMK_NEMU_LINK=y"
