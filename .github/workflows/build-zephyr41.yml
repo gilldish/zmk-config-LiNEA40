@@ -1,4 +1,9 @@
-# LiNEA40 build (v14, 2026-12-28: nemu-link switchable dongle)
+# LiNEA40 build (v15, 2026-12-28: nemu-link switchable dongle)
+# v15 fix: container jobs run steps with sh (dash), not bash, so the
+# West build step must not use bash arrays (shield_args=() failed with
+# 'Syntax error: "(" unexpected' on all four targets in v14). It now
+# uses POSIX set -- positional parameters. Steps that need bash
+# (BabbleSim PIPESTATUS, package pipefail) already declare shell: bash.
 # Manual runs only, on main. The normal run artifact is exactly one ZIP:
 #   LiNEA40-zephyr41-firmware.zip - flashing ZIP: ONLY the 4 UF2s, with
 #     the exact old-build file names (space included), at the ZIP root.
@@ -178,19 +183,20 @@ jobs:
           if [ -n "${SNIPPET}" ]; then
             snippet_args="-S ${SNIPPET}"
           fi
-          shield_args=()
+          # POSIX sh only (container default shell is dash): build the
+          # cmake args in positional parameters instead of a bash array.
+          # SHIELD contains a space and must stay one -DSHIELD= argument.
+          set -- -DZMK_CONFIG="${BASE_DIR}/config" \
+            -DZMK_EXTRA_MODULES="${GITHUB_WORKSPACE}"
           if [ -n "${SHIELD}" ]; then
-            shield_args=(-DSHIELD="${SHIELD}")
+            set -- "$@" -DSHIELD="${SHIELD}"
           fi
           # Repo root as extra module for ALL targets (official parity):
           # layer-probe/CMakeLists.txt gates its sources to
           # right+central+BLE, so left/settings_reset only gain the DT
           # bindings. The audit step asserts that.
           west build -s zmk/app -d "build/${{ matrix.name }}" \
-            -b "${{ matrix.board }}" ${snippet_args} -- \
-            -DZMK_CONFIG="${BASE_DIR}/config" \
-            "${shield_args[@]}" \
-            -DZMK_EXTRA_MODULES="${GITHUB_WORKSPACE}"
+            -b "${{ matrix.board }}" ${snippet_args} -- "$@"
 
       - name: ccache stats (${{ matrix.name }})
         run: |
