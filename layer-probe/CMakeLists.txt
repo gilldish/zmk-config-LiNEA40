@@ -1,5 +1,6 @@
-# layer_probe.c (display-app raw HID + diagnostics) stays right-half only.
-if(CONFIG_ZMK_BLE AND CONFIG_SHIELD_LiNEA40_RIGHT AND CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
+# layer_probe.c: right half (BLE GATT + USB raw HID) and nemu-link dongle
+# (USB raw HID only; BT parts are CONFIG_BT-guarded inside the file).
+if((CONFIG_ZMK_BLE AND CONFIG_SHIELD_LiNEA40_RIGHT AND CONFIG_ZMK_SPLIT_ROLE_CENTRAL) OR CONFIG_BOARD_NEMU_LINK_DONGLE)
   target_sources(app PRIVATE ${CMAKE_CURRENT_LIST_DIR}/layer_probe.c)
 endif()
 # Custom input processors must also compile on the nemu-link dongle:

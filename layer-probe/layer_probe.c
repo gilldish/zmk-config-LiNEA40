@@ -52,22 +52,35 @@
  *   [0x01, layer]
  *   [0x02, battery_central, battery_peripheral]
  *   [0x03, position, state]   (same format as the BLE key event above)
+ *   [0x04, kind, left_transport, right_transport]
+ *        kind: 0 = right half (BLE/USB central), 1 = nemu-link dongle
+ *        transport: 0 = unknown/not seen, 1 = BLE, 2 = USB, 3 = 2.4GHz (ESB)
  * The messages are zero-padded to the full 32-byte report size.
+ *
+ * On the nemu-link dongle (no Bluetooth) only this USB raw-HID channel
+ * runs; the GATT service and the f5 diagnostic are compiled out. Battery
+ * bytes then carry [right, left] from the two ESB peripherals
+ * (source 1 = right, source 0 = left), matching the app's
+ * central=right / peripheral=left display.
  */
 
 #include <stdio.h>
 #include <string.h>
 
 #include <zephyr/device.h>
+#if IS_ENABLED(CONFIG_BT)
 #include <zephyr/bluetooth/conn.h>
 #include <zephyr/bluetooth/gatt.h>
+#endif
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/util.h>
 
 #include <zmk/battery.h>
 #include <zmk/behavior.h>
+#if IS_ENABLED(CONFIG_ZMK_BLE)
 #include <zmk/ble.h>
+#endif
 #include <zmk/event_manager.h>
 #include <zmk/events/battery_state_changed.h>
 #include <zmk/events/layer_state_changed.h>
@@ -93,6 +106,15 @@ LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 #define PROBE_MSG_LAYER     0x01
 #define PROBE_MSG_BATTERY   0x02
 #define PROBE_MSG_KEY_EVENT 0x03
+#define PROBE_MSG_STATUS    0x04
+
+#define PROBE_KIND_RIGHT  0
+#define PROBE_KIND_DONGLE 1
+
+#define PROBE_TRANSPORT_UNKNOWN 0
+#define PROBE_TRANSPORT_BLE     1
+#define PROBE_TRANSPORT_USB     2
+#define PROBE_TRANSPORT_ESB     3
 
 #define BATTERY_UNKNOWN 0xFF
 
@@ -172,11 +194,14 @@ static void probe_usb_send(const uint8_t *data, size_t len) {
     }
 }
 
+static void probe_usb_send_status(void); /* defined with the state below */
+
 static void probe_usb_send_state(const uint8_t state[3]) {
     const uint8_t layer_msg[2] = {PROBE_MSG_LAYER, state[0]};
     const uint8_t battery_msg[3] = {PROBE_MSG_BATTERY, state[1], state[2]};
     probe_usb_send(layer_msg, sizeof(layer_msg));
     probe_usb_send(battery_msg, sizeof(battery_msg));
+    probe_usb_send_status();
 }
 
 static int probe_usb_hid_init(void) {
@@ -207,6 +232,7 @@ static inline void probe_usb_send(const uint8_t *data, size_t len) {
 }
 
 static inline void probe_usb_send_state(const uint8_t state[3]) { ARG_UNUSED(state); }
+static inline void probe_usb_send_status(void) {}
 
 #endif /* CONFIG_ZMK_USB */
 
@@ -214,27 +240,59 @@ static inline void probe_usb_send_state(const uint8_t state[3]) { ARG_UNUSED(sta
 /* State (layer + batteries)                                          */
 /* ------------------------------------------------------------------ */
 
-/* Last peripheral battery level reported by the split central, in percent.
- * BATTERY_UNKNOWN until the peripheral has reported (or been read) once. */
-static uint8_t peripheral_battery_level = BATTERY_UNKNOWN;
+/* Last peripheral battery levels by split source, in percent.
+ * BATTERY_UNKNOWN until that peripheral has reported once.
+ * Right half: source 0 = left. Dongle: source 0 = left, source 1 = right. */
+static uint8_t peripheral_battery_level[2] = {BATTERY_UNKNOWN, BATTERY_UNKNOWN};
 
-static uint8_t probe_peripheral_battery(void) {
+static uint8_t probe_peripheral_battery(uint8_t source) {
 #if IS_ENABLED(CONFIG_ZMK_SPLIT_BLE_CENTRAL_BATTERY_LEVEL_FETCHING)
     uint8_t level;
-    if (zmk_split_central_get_peripheral_battery_level(0, &level) == 0) {
-        peripheral_battery_level = level;
+    if (source < ARRAY_SIZE(peripheral_battery_level) &&
+        zmk_split_central_get_peripheral_battery_level(source, &level) == 0) {
+        peripheral_battery_level[source] = level;
     }
 #endif /* CONFIG_ZMK_SPLIT_BLE_CENTRAL_BATTERY_LEVEL_FETCHING */
 
-    return peripheral_battery_level;
+    return source < ARRAY_SIZE(peripheral_battery_level) ? peripheral_battery_level[source]
+                                                         : BATTERY_UNKNOWN;
 }
 
 static void probe_build_state(uint8_t state[3]) {
     state[0] = zmk_keymap_highest_layer_active();
+#if IS_ENABLED(CONFIG_BOARD_NEMU_LINK_DONGLE)
+    /* Dongle has no battery of its own: [right, left] from ESB sources. */
+    state[1] = probe_peripheral_battery(1);
+    state[2] = probe_peripheral_battery(0);
+#else
     state[1] = zmk_battery_state_of_charge();
-    state[2] = probe_peripheral_battery();
+    state[2] = probe_peripheral_battery(0);
+#endif
 }
 
+#if IS_ENABLED(CONFIG_ZMK_USB)
+static void probe_usb_send_status(void) {
+#if IS_ENABLED(CONFIG_BOARD_NEMU_LINK_DONGLE)
+    const uint8_t msg[4] = {
+        PROBE_MSG_STATUS, PROBE_KIND_DONGLE,
+        peripheral_battery_level[0] == BATTERY_UNKNOWN ? PROBE_TRANSPORT_UNKNOWN
+                                                       : PROBE_TRANSPORT_ESB,
+        peripheral_battery_level[1] == BATTERY_UNKNOWN ? PROBE_TRANSPORT_UNKNOWN
+                                                       : PROBE_TRANSPORT_ESB,
+    };
+#else
+    const uint8_t msg[4] = {
+        PROBE_MSG_STATUS, PROBE_KIND_RIGHT,
+        peripheral_battery_level[0] == BATTERY_UNKNOWN ? PROBE_TRANSPORT_UNKNOWN
+                                                       : PROBE_TRANSPORT_BLE,
+        zmk_usb_is_hid_ready() ? PROBE_TRANSPORT_USB : PROBE_TRANSPORT_BLE,
+    };
+#endif
+    probe_usb_send(msg, sizeof(msg));
+}
+#endif /* CONFIG_ZMK_USB */
+
+#if IS_ENABLED(CONFIG_BT)
 static ssize_t read_layer(struct bt_conn *conn, const struct bt_gatt_attr *attr, void *buf,
                           uint16_t len, uint16_t offset) {
     const uint8_t layer = zmk_keymap_highest_layer_active();
@@ -298,6 +356,7 @@ static void notify_if_subscribed(struct bt_conn *conn, size_t attr_idx, const vo
         bt_gatt_notify(conn, value, data, len);
     }
 }
+#endif /* CONFIG_BT */
 
 static void send_state(struct k_work *work) {
     ARG_UNUSED(work);
@@ -307,6 +366,7 @@ static void send_state(struct k_work *work) {
 
     probe_usb_send_state(state);
 
+#if IS_ENABLED(CONFIG_BT)
     struct bt_conn *conn = zmk_ble_active_profile_conn();
     if (!conn) {
         return;
@@ -317,6 +377,7 @@ static void send_state(struct k_work *work) {
     notify_if_subscribed(conn, STATE_VALUE_ATTR_IDX, state, sizeof(state));
 
     bt_conn_unref(conn);
+#endif
 }
 
 K_WORK_DEFINE(state_work, send_state);
@@ -342,8 +403,8 @@ ZMK_SUBSCRIPTION(layer_probe_battery, zmk_battery_state_changed);
 static int peripheral_battery_changed(const zmk_event_t *event) {
     const struct zmk_peripheral_battery_state_changed *ev =
         as_zmk_peripheral_battery_state_changed(event);
-    if (ev != NULL && ev->source == 0) {
-        peripheral_battery_level = ev->state_of_charge;
+    if (ev != NULL && ev->source < ARRAY_SIZE(peripheral_battery_level)) {
+        peripheral_battery_level[ev->source] = ev->state_of_charge;
     }
     k_work_submit(&state_work);
     return ZMK_EV_EVENT_BUBBLE;
@@ -425,11 +486,13 @@ static void send_key_events(struct k_work *work) {
 
         probe_usb_send(msg, sizeof(msg));
 
+#if IS_ENABLED(CONFIG_BT)
         struct bt_conn *conn = zmk_ble_active_profile_conn();
         if (conn) {
             notify_if_subscribed(conn, EVENT_VALUE_ATTR_IDX, msg, sizeof(msg));
             bt_conn_unref(conn);
         }
+#endif
     }
 }
 
@@ -465,3 +528,17 @@ static int position_changed(const zmk_event_t *event) {
 ZMK_LISTENER(layer_probe_position, position_changed);
 ZMK_SUBSCRIPTION(layer_probe_position, zmk_position_state_changed);
 
+
+/* Re-send the full state when the USB connection state changes, so the
+ * display app learns the device kind and per-half transports right after
+ * plug-in instead of waiting for the next layer/battery change. */
+#include <zmk/events/usb_conn_state_changed.h>
+
+static int usb_conn_changed(const zmk_event_t *event) {
+    ARG_UNUSED(event);
+    k_work_submit(&state_work);
+    return ZMK_EV_EVENT_BUBBLE;
+}
+
+ZMK_LISTENER(layer_probe_usb_conn, usb_conn_changed);
+ZMK_SUBSCRIPTION(layer_probe_usb_conn, zmk_usb_conn_state_changed);
