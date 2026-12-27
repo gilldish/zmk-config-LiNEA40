@@ -131,9 +131,11 @@ jobs:
             /tmp/zmk-config/zmk-rgbled-widget/
             /tmp/zmk-config/nrf/
             /tmp/zmk-config/nrfxlib/
-          key: ${{ runner.os }}-zephyr41-build-${{ hashFiles('config/west.yml') }}
-          restore-keys: |
-            ${{ runner.os }}-zephyr41-build-
+          key: ${{ runner.os }}-zephyr41-build2-${{ hashFiles('config/west.yml') }}
+          # No restore-keys fallback: the pre-nemu-link cache (saved on
+          # main, without nrf/nrfxlib) is suspected of poisoning the
+          # dongle configure step. A clean fetch is slower once, then
+          # the exact-key cache takes over.
 
       - name: West init / update / zephyr-export
         working-directory: /tmp/zmk-config
@@ -166,7 +168,7 @@ jobs:
             /tmp/zmk-config/zmk-rgbled-widget/
             /tmp/zmk-config/nrf/
             /tmp/zmk-config/nrfxlib/
-          key: ${{ runner.os }}-zephyr41-build-${{ hashFiles('config/west.yml') }}
+          key: ${{ runner.os }}-zephyr41-build2-${{ hashFiles('config/west.yml') }}
 
       # Per-target ccache (~9MB for right). Key includes the west.yml
       # hash so a module update starts a fresh entry, with restore-keys
@@ -205,11 +207,22 @@ jobs:
           # Tee to a log; on failure, surface the tail (incl. the CMake
           # error line) as annotations. POSIX sh: no pipefail, so check
           # the exit code via a status file written by the subshell.
-          rm -f build-status.txt
-          { west build -s zmk/app -d "build/${{ matrix.name }}" \
-              -b "${{ matrix.board }}" ${snippet_args} -- "$@"; \
-            echo $? > build-status.txt; } 2>&1 | tee build.log
-          rc=$(cat build-status.txt)
+          # set +e is required: the runner invokes sh -e, which would
+          # exit on the failing west build before the status echo and
+          # the annotation block below ever run (v16 bug: dongle
+          # failure produced no annotation and 'cat: build-status.txt:
+          # No such file or directory').
+          for f in zmk-feature-nemu-link/boards/arm/nemu-link-dongle/board.yml \
+                   nrf/subsys/esb/CMakeLists.txt nrfxlib/CMakeLists.txt \
+                   zephyr/cmake/modules/zephyr_default.cmake; do
+            [ -f "$f" ] || echo "::error::missing after west update: $f"
+          done
+          set +e
+          west build -s zmk/app -d "build/${{ matrix.name }}" \
+              -b "${{ matrix.board }}" ${snippet_args} -- "$@" \
+              > build.log 2>&1
+          rc=$?
+          cat build.log
           if [ "${rc}" != "0" ]; then
             echo "::error::${{ matrix.name }}: west build failed rc=${rc}"
             grep -E "CMake Error|FATAL_ERROR|error:|Error" build.log | head -20 | \
