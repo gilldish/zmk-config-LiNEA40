@@ -10,3 +10,9 @@ if(CONFIG_ZMK_POINTING)
   target_sources(app PRIVATE ${CMAKE_CURRENT_LIST_DIR}/input_processor_pointer_accel.c)
   target_sources(app PRIVATE ${CMAKE_CURRENT_LIST_DIR}/input_processor_xy_rotate.c)
 endif()
+
+# Persist BLE/ESB mode across reboots (both halves; dongle excluded
+# because it has MODE_CONTROL, not MODE_SWITCH).
+if(CONFIG_ZMK_NEMU_LINK_MODE_SWITCH)
+  target_sources(app PRIVATE ${CMAKE_CURRENT_LIST_DIR}/mode_persist.c)
+endif()

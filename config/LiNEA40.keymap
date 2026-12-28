@@ -1235,7 +1235,7 @@
             bindings = <
 &select_profile_0      &select_profile_1    &select_profile_2    &select_profile_3    &select_profile_4                                &select_profile_0      &select_profile_1    &select_profile_2    &select_profile_3     &select_profile_4
 &trans          &trans        &trans        &out OUT_BLE  &out OUT_USB                              &trans          &trans        &trans        &bt BT_DISC 4  &sleep
-&bt BT_CLR      &trans        &trans        &trans        &nl_mode 2                                    &trans          &trans        &trans        &trans         &go_action_layer 12
+&bt BT_CLR      &trans        &trans        &nl_mode 0    &nl_mode 1                                    &trans          &trans        &trans        &trans         &go_action_layer 12
 &bt BT_CLR_ALL  &trans        &trans        &trans        &trans        &bootloader    &bootloader  &studio_unlock                &trans        &trans         &trans
             >;
 
