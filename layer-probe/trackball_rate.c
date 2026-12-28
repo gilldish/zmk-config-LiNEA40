@@ -15,6 +15,14 @@
  * value is overridden on boot and on every mode/USB change.
  *
  * The upper nibble of PERFORMANCE (force-awake) is preserved.
+ *
+ * Mode notifications arrive via mode_persist.c, not a directly
+ * registered observer: the nemu-link module has a single observer
+ * slot, already taken by mode_persist (APPLICATION 90). Registering
+ * here as well fails with -EALREADY and mode changes would never
+ * arrive (USB direct still worked via the ZMK USB listener, which
+ * masked this). mode_persist forwards every mode_changed call to
+ * linea40_trackball_rate_mode_changed() on the right half.
  */
 
 #include <zephyr/init.h>
@@ -79,17 +87,15 @@ static void schedule_apply(void) {
     k_work_reschedule(&apply_work, K_NO_WAIT);
 }
 
-static void on_mode_changed(bool esb, int error) {
+/* Called by mode_persist.c's observer (the module's only observer
+ * slot); see the file header. */
+void linea40_trackball_rate_mode_changed(bool esb, int error) {
     if (error != 0) {
         return;
     }
     esb_mode = esb;
     schedule_apply();
 }
-
-static const struct zmk_nemu_link_observer rate_observer = {
-    .mode_changed = on_mode_changed,
-};
 
 static int usb_conn_changed(const zmk_event_t *eh) {
     const struct zmk_usb_conn_state_changed *ev = as_zmk_usb_conn_state_changed(eh);
@@ -105,13 +111,9 @@ ZMK_SUBSCRIPTION(trackball_rate_usb, zmk_usb_conn_state_changed);
 
 static int trackball_rate_init(void) {
     usb_hid = zmk_usb_get_conn_state() == ZMK_USB_CONN_HID;
-    int err = zmk_nemu_link_register_observer(&rate_observer);
-    if (err) {
-        LOG_ERR("trackball_rate: observer registration failed: %d", err);
-        return err;
-    }
-    /* Boot mode is BLE unless mode_persist restores ESB (mode_changed
-     * will fire then). Apply once sensor init completes. */
+    esb_mode = zmk_nemu_link_owns_radio();
+    /* Boot mode is BLE unless mode_persist restores ESB (the forwarded
+     * mode_changed will fire then). Apply once sensor init completes. */
     k_work_schedule(&apply_work, K_MSEC(500));
     return 0;
 }

@@ -9,6 +9,11 @@
  *
  * Compiled on both halves only (CONFIG_ZMK_NEMU_LINK_MODE_SWITCH);
  * the dongle has no mode to persist.
+ *
+ * This file holds the nemu-link module's single observer slot. On the
+ * right half it also forwards every mode_changed call to
+ * trackball_rate.c (connection-linked trackball rate), which cannot
+ * register its own observer.
  */
 
 #include <zephyr/init.h>
@@ -48,7 +53,16 @@ static void boot_esb_work_handler(struct k_work *work) {
 }
 static K_WORK_DEFINE(boot_esb_work, boot_esb_work_handler);
 
+#if IS_ENABLED(CONFIG_PMW3610)
+extern void linea40_trackball_rate_mode_changed(bool esb, int error);
+#endif
+
 static void on_mode_changed(bool esb, int error) {
+#if IS_ENABLED(CONFIG_PMW3610)
+    /* Forward first: the early return below (mode already saved, e.g.
+     * boot-time ESB restore) must not swallow the notification. */
+    linea40_trackball_rate_mode_changed(esb, error);
+#endif
     if (error != 0) {
         return;
     }
