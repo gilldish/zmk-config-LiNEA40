@@ -95,6 +95,10 @@
 #include <zmk/split/central.h>
 #endif /* CONFIG_ZMK_SPLIT_BLE_CENTRAL_BATTERY_LEVEL_FETCHING */
 
+#if IS_ENABLED(CONFIG_BOARD_NEMU_LINK_DONGLE)
+#include <zmk/nemu_link/battery_status.h>
+#endif /* CONFIG_BOARD_NEMU_LINK_DONGLE */
+
 LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 
 #define SERVICE_UUID BT_UUID_128_ENCODE(0x48cde4f1, 0xf365, 0x4d41, 0x9c39, 0x75699c509e5c)
@@ -245,6 +249,53 @@ static inline void probe_usb_send_status(void) {}
  * Right half: source 0 = left. Dongle: source 0 = left, source 1 = right. */
 static uint8_t peripheral_battery_level[2] = {BATTERY_UNKNOWN, BATTERY_UNKNOWN};
 
+#if IS_ENABLED(CONFIG_BOARD_NEMU_LINK_DONGLE)
+/* Split sources (0 = left, 1 = right) that have sent a key position
+ * event to this dongle. Battery levels alone cannot express "this half
+ * is on ESB now": the level is remembered forever once reported, and a
+ * peripheral battery event only fires when the level changes, so a
+ * half joining ESB on its own (e.g. left chord while the right half
+ * is powered off) produced no status report at all and the display
+ * app stayed at 未接続. A position event is direct evidence that the
+ * source is reaching the dongle over ESB. */
+static uint8_t dongle_source_seen_mask;
+
+/* Last status tuple handed to the app, so position events only trigger
+ * a re-send when the per-half transports actually change (no periodic
+ * traffic, no per-keypress reports). */
+static uint8_t dongle_last_status[2] = {PROBE_TRANSPORT_UNKNOWN, PROBE_TRANSPORT_UNKNOWN};
+
+static void probe_dongle_transports(uint8_t transports[2]) {
+    /* Connected mask from the nemu-link module: set from fresh
+     * authenticated STATE snapshots, cleared on link disconnect.
+     * This is what lets a powered-off / departed half read as
+     * unknown instead of keeping its stale ESB claim. */
+    uint8_t battery_status[NEMU_LINK_BATTERY_STATUS_SIZE];
+    nemu_link_battery_status_get(battery_status);
+    const uint8_t known_mask = battery_status[3];
+    const uint8_t connected_mask = battery_status[4];
+
+    for (uint8_t source = 0; source < 2; source++) {
+        if (connected_mask & BIT(source)) {
+            transports[source] = PROBE_TRANSPORT_ESB;
+        } else if (known_mask & BIT(source)) {
+            /* Known to the module but not connected: this half has
+             * left ESB (powered off, switched to BLE, out of range).
+             * Report unknown rather than the stale ESB claim, even
+             * if it sent key events earlier. */
+            transports[source] = PROBE_TRANSPORT_UNKNOWN;
+        } else {
+            /* Module has no battery snapshot for this source yet;
+             * a key event reaching the dongle is still direct
+             * evidence of an ESB link. */
+            transports[source] = (dongle_source_seen_mask & BIT(source))
+                                     ? PROBE_TRANSPORT_ESB
+                                     : PROBE_TRANSPORT_UNKNOWN;
+        }
+    }
+}
+#endif /* CONFIG_BOARD_NEMU_LINK_DONGLE */
+
 static uint8_t probe_peripheral_battery(uint8_t source) {
 #if IS_ENABLED(CONFIG_ZMK_SPLIT_BLE_CENTRAL_BATTERY_LEVEL_FETCHING)
     uint8_t level;
@@ -273,12 +324,12 @@ static void probe_build_state(uint8_t state[3]) {
 #if IS_ENABLED(CONFIG_ZMK_USB)
 static void probe_usb_send_status(void) {
 #if IS_ENABLED(CONFIG_BOARD_NEMU_LINK_DONGLE)
+    uint8_t transports[2];
+    probe_dongle_transports(transports);
+    dongle_last_status[0] = transports[0];
+    dongle_last_status[1] = transports[1];
     const uint8_t msg[4] = {
-        PROBE_MSG_STATUS, PROBE_KIND_DONGLE,
-        peripheral_battery_level[0] == BATTERY_UNKNOWN ? PROBE_TRANSPORT_UNKNOWN
-                                                       : PROBE_TRANSPORT_ESB,
-        peripheral_battery_level[1] == BATTERY_UNKNOWN ? PROBE_TRANSPORT_UNKNOWN
-                                                       : PROBE_TRANSPORT_ESB,
+        PROBE_MSG_STATUS, PROBE_KIND_DONGLE, transports[0], transports[1],
     };
 #else
     const uint8_t msg[4] = {
@@ -509,6 +560,24 @@ static int position_changed(const zmk_event_t *event) {
     if (ev->position >= ZMK_KEYMAP_LEN || ev->position > UINT8_MAX) {
         return ZMK_EV_EVENT_BUBBLE;
     }
+
+#if IS_ENABLED(CONFIG_BOARD_NEMU_LINK_DONGLE)
+    /* A key event from a split source proves that half is on ESB.
+     * Re-send the state when the per-half transports changed since
+     * the last report: this covers a half joining ESB alone (no
+     * layer/battery event may fire) and the other half having
+     * departed (its connected bit cleared) since. Steady typing
+     * changes nothing and sends nothing. */
+    if (ev->source < 2) {
+        dongle_source_seen_mask |= BIT(ev->source);
+        uint8_t transports[2];
+        probe_dongle_transports(transports);
+        if (transports[0] != dongle_last_status[0] ||
+            transports[1] != dongle_last_status[1]) {
+            k_work_submit(&state_work);
+        }
+    }
+#endif /* CONFIG_BOARD_NEMU_LINK_DONGLE */
 
     if (!resolve_position_is_hold_tap(ev->position)) {
         return ZMK_EV_EVENT_BUBBLE;
