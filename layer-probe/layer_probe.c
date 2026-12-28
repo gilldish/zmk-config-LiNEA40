@@ -265,6 +265,9 @@ static uint8_t dongle_source_seen_mask;
  * traffic, no per-keypress reports). */
 static uint8_t dongle_last_status[2] = {PROBE_TRANSPORT_UNKNOWN, PROBE_TRANSPORT_UNKNOWN};
 
+static void probe_dongle_maybe_send_state(void);
+extern struct k_work state_work;
+
 static void probe_dongle_transports(uint8_t transports[2]) {
     /* Connected mask from the nemu-link module: set from fresh
      * authenticated STATE snapshots, cleared on link disconnect.
@@ -570,12 +573,7 @@ static int position_changed(const zmk_event_t *event) {
      * changes nothing and sends nothing. */
     if (ev->source < 2) {
         dongle_source_seen_mask |= BIT(ev->source);
-        uint8_t transports[2];
-        probe_dongle_transports(transports);
-        if (transports[0] != dongle_last_status[0] ||
-            transports[1] != dongle_last_status[1]) {
-            k_work_submit(&state_work);
-        }
+        probe_dongle_maybe_send_state();
     }
 #endif /* CONFIG_BOARD_NEMU_LINK_DONGLE */
 
@@ -597,6 +595,30 @@ static int position_changed(const zmk_event_t *event) {
 ZMK_LISTENER(layer_probe_position, position_changed);
 ZMK_SUBSCRIPTION(layer_probe_position, zmk_position_state_changed);
 
+
+#if IS_ENABLED(CONFIG_BOARD_NEMU_LINK_DONGLE)
+/* Re-send the state only when the per-half transports changed since
+ * the last report. Called from key position events and from pointing
+ * input events (trackball/encoder), so a half joining ESB is reported
+ * on its first input of any kind, not only on a key press. Steady
+ * input changes nothing and sends nothing (no periodic traffic). */
+static void probe_dongle_maybe_send_state(void) {
+    uint8_t transports[2];
+    probe_dongle_transports(transports);
+    if (transports[0] != dongle_last_status[0] || transports[1] != dongle_last_status[1]) {
+        k_work_submit(&state_work);
+    }
+}
+
+#include <zephyr/input/input.h>
+
+static void probe_dongle_input_cb(struct input_event *evt, void *user_data) {
+    ARG_UNUSED(evt);
+    ARG_UNUSED(user_data);
+    probe_dongle_maybe_send_state();
+}
+INPUT_CALLBACK_DEFINE(NULL, probe_dongle_input_cb, NULL);
+#endif /* CONFIG_BOARD_NEMU_LINK_DONGLE */
 
 /* Re-send the full state when the USB connection state changes, so the
  * display app learns the device kind and per-half transports right after
