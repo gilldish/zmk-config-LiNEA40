@@ -1,4 +1,10 @@
-# LiNEA40 build (v19, 2026-12-28: nemu-link switchable dongle)
+# LiNEA40 build (v20, 2026-12-28: nemu-link switchable dongle)
+# v20 fix: layer_probe.c now also compiles on the dongle (USB raw HID
+# for the keymap display app in 2.4GHz mode, commit 700f6ada), but
+# the audit still expected it on the right half only, so the dongle
+# built fine and then failed the audit (run 52223881015). Expect it
+# on right+dongle, and require CONFIG_USB_HID_DEVICE_COUNT=2 on the
+# dongle so the raw HID interface cannot silently drop out.
 # v19 fix: the audit required CONFIG_ZMK_BOARD_COMPAT=y for every
 # target, but the nemu-link-dongle board does not set it (only the
 # xiao_ble board compat layer does), so the dongle built fine and
@@ -303,6 +309,7 @@ jobs:
               require "CONFIG_ZMK_NEMU_LINK_STUDIO_ENDPOINT=y"
               require "CONFIG_ZMK_NEMU_LINK_STUDIO_SYNC=y"
               require "CONFIG_ZMK_STUDIO=y"
+              require "CONFIG_USB_HID_DEVICE_COUNT=2"
               forbid "CONFIG_ZMK_BLE"
               ;;
             left|right)
@@ -341,7 +348,7 @@ jobs:
               ;;
           esac
 
-          # layer-probe objects: layer_probe.c on right only; the three
+          # layer-probe objects: layer_probe.c on right+dongle (display app); the three
           # input processors wherever CONFIG_ZMK_POINTING is on
           # (left/right/dongle; ESB chain runs on the dongle).
           for obj in layer_probe.c.obj \
@@ -350,7 +357,7 @@ jobs:
                      input_processor_xy_rotate.c.obj; do
             found=$(find "build/${TARGET}" -name "${obj}" | head -n 1)
             want=0
-            if [ "${TARGET}" = "right" ]; then want=1; fi
+            if [ "${TARGET}" = "right" ] || [ "${TARGET}" = "dongle" ]; then want=1; fi
             if [ "${TARGET}" != "settings_reset" ] && [ "${obj}" != "layer_probe.c.obj" ]; then want=1; fi
             if [ "${want}" = "1" ] && [ -z "${found}" ]; then
               echo "::error::${TARGET}: ${obj} missing (extra module not applied?)"
