@@ -17,6 +17,10 @@ if(CONFIG_ZMK_NEMU_LINK_MODE_SWITCH)
   target_sources(app PRIVATE ${CMAKE_CURRENT_LIST_DIR}/mode_persist.c)
 endif()
 
+# Central-locality bootloader behavior (dongle in 2.4GHz mode).
+# Compiled on every target: the shared keymap references the node.
+target_sources(app PRIVATE ${CMAKE_CURRENT_LIST_DIR}/behavior_central_bootloader.c)
+
 # Connection-linked trackball rate (right half only: PMW3610 lives there).
 if(CONFIG_PMW3610 AND CONFIG_ZMK_NEMU_LINK_MODE_SWITCH)
   target_sources(app PRIVATE ${CMAKE_CURRENT_LIST_DIR}/trackball_rate.c)

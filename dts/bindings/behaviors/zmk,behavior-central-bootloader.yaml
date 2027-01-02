@@ -1,0 +1,11 @@
+# Copyright (c) 2026
+# SPDX-License-Identifier: MIT
+
+description: |
+  Bootloader behavior executed on the central (the nemu-link dongle in
+  2.4GHz mode, the right half in BLE mode), unlike the stock
+  &bootloader which runs on the half where the key was pressed.
+
+compatible: "zmk,behavior-central-bootloader"
+
+include: zero_param.yaml

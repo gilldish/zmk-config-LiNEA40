@@ -301,6 +301,14 @@
     };
 
     behaviors {
+        // Bootloader on the central: dongle in 2.4GHz mode, right half
+        // in BLE mode. The stock &bootloader runs on the pressed half.
+        central_bootloader: central_bootloader {
+            compatible = "zmk,behavior-central-bootloader";
+            #binding-cells = <0>;
+            display-name = "Central Bootloader";
+        };
+
         ipad_kana_c: ipad_kana_c {
             compatible = "zmk,behavior-mod-morph";
             #binding-cells = <0>;
@@ -1235,7 +1243,7 @@
             bindings = <
 &select_profile_0      &select_profile_1    &select_profile_2    &select_profile_3    &select_profile_4                                &select_profile_0      &select_profile_1    &select_profile_2    &select_profile_3     &select_profile_4
 &trans          &trans        &trans        &out OUT_BLE  &out OUT_USB                              &trans          &trans        &trans        &bt BT_DISC 4  &sleep
-&bt BT_CLR      &trans        &trans        &nl_mode 0    &nl_mode 1                                    &trans          &trans        &trans        &trans         &go_action_layer 12
+&bt BT_CLR      &trans        &trans        &nl_mode 0    &nl_mode 1                                    &central_bootloader  &trans        &trans        &trans         &go_action_layer 12
 &bt BT_CLR_ALL  &trans        &trans        &trans        &trans        &bootloader    &bootloader  &studio_unlock                &trans        &trans         &trans
             >;
 
